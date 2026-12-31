@@ -20,6 +20,7 @@ import { TradingView } from "@/components/TradingView";
 import { WeeklyInsightsView } from "@/components/WeeklyInsightsView";
 import {
   createDefaultAppData,
+  DEFAULT_MOTTO_PRESETS,
   DEFAULT_TRADING_DATA,
   getTodayDateString,
   MOOD_OPTIONS,
@@ -88,6 +89,7 @@ export function DooShvXmApp() {
   const [showIgModal, setShowIgModal] = useState(false);
   const [activeAlarm, setActiveAlarm] = useState<ReminderItem | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("saved");
+  const [pedometerOn, setPedometerOn] = useState(false);
   const hydratedRef = useRef(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -99,12 +101,28 @@ export function DooShvXmApp() {
     modeLabel: "45m Sprint",
   });
 
-  // Load persisted data & register PWA service worker
+  // Load persisted data, rotate fresh motivation line on launch, & register PWA service worker
   useEffect(() => {
     let mounted = true;
     localRepository.load().then((loaded) => {
       if (!mounted) return;
-      setData(loaded);
+      const pool = Array.from(
+        new Set([...(loaded.motto?.presets ?? []), ...DEFAULT_MOTTO_PRESETS])
+      );
+      const otherLines = pool.filter((m) => m !== loaded.motto?.pinned);
+      const freshLine =
+        otherLines[Math.floor(Math.random() * otherLines.length)] ??
+        pool[0];
+      const withFreshMotto: AppData = {
+        ...loaded,
+        motto: {
+          pinned: freshLine,
+          presets: pool,
+          rotating: true,
+        },
+      };
+      setData(withFreshMotto);
+      localRepository.save(withFreshMotto);
       setTimer((prev) => ({
         ...prev,
         durationSeconds: loaded.settings.defaultSprintMinutes * 60,
@@ -290,6 +308,142 @@ export function DooShvXmApp() {
     data.settings.notificationsEnabled,
     saveData,
   ]);
+
+  // Automatic Live Screen Time Tracker (ticks every 60s while app is active) & Background Webhook Sync
+  useEffect(() => {
+    if (!hydrated) return;
+
+    const syncExternalBridges = () => {
+      fetch("/api/ingest/health")
+        .then((r) => r.json())
+        .then((json) => {
+          const latest = json?.latest;
+          if (!latest || !latest.date) return;
+          saveData((prev) => {
+            const cur = prev.healthMetrics?.[latest.date];
+            const nextSteps = Math.max(cur?.steps ?? 0, latest.steps ?? 0);
+            const nextScreen = Math.max(
+              cur?.screenTimeMinutes ?? 0,
+              latest.screenTimeMinutes ?? 0
+            );
+            if (
+              cur &&
+              cur.steps === nextSteps &&
+              cur.screenTimeMinutes === nextScreen
+            ) {
+              return prev;
+            }
+            return {
+              ...prev,
+              healthMetrics: {
+                ...(prev.healthMetrics ?? {}),
+                [latest.date]: {
+                  date: latest.date,
+                  steps: nextSteps,
+                  screenTimeMinutes: nextScreen,
+                  source: "Synced",
+                  updatedAt: latest.updatedAt,
+                },
+              },
+            };
+          });
+        })
+        .catch(() => {});
+
+      fetch("/api/ingest/music")
+        .then((r) => r.json())
+        .then((json) => {
+          if (!json?.ok || !Array.isArray(json.tracks) || json.tracks.length === 0)
+            return;
+          saveData((prev) => {
+            const existingIds = new Set((prev.songLogs ?? []).map((s) => s.id));
+            const fresh = json.tracks
+              .filter((t: { id: string }) => !existingIds.has(t.id))
+              .map(
+                (t: {
+                  id: string;
+                  date?: string;
+                  timestamp: string;
+                  title: string;
+                  artist: string;
+                  durationMinutes?: number;
+                }) => ({
+                  id: t.id,
+                  date: t.date || prev.currentDate,
+                  timestamp: t.timestamp,
+                  title: t.title,
+                  artist: t.artist,
+                  vibe: "Deep Focus" as const,
+                  durationMinutes: t.durationMinutes || 4,
+                })
+              );
+            if (fresh.length === 0) return prev;
+            return { ...prev, songLogs: [...fresh, ...(prev.songLogs ?? [])] };
+          });
+        })
+        .catch(() => {});
+    };
+
+    syncExternalBridges();
+    const tickId = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        saveData((prev) => {
+          const cur = prev.healthMetrics?.[prev.currentDate];
+          return {
+            ...prev,
+            healthMetrics: {
+              ...(prev.healthMetrics ?? {}),
+              [prev.currentDate]: {
+                date: prev.currentDate,
+                steps: cur?.steps ?? 0,
+                screenTimeMinutes: (cur?.screenTimeMinutes ?? 0) + 1,
+                source: cur?.source ?? "Manual",
+                updatedAt: new Date().toISOString(),
+              },
+            },
+          };
+        });
+      }
+      syncExternalBridges();
+    }, 60000);
+
+    return () => clearInterval(tickId);
+  }, [hydrated, saveData]);
+
+  // Live Accelerometer Step Detector (when enabled on mobile)
+  useEffect(() => {
+    if (!pedometerOn || typeof window === "undefined") return;
+    let lastStepMs = 0;
+    const onMotion = (e: DeviceMotionEvent) => {
+      const acc = e.accelerationIncludingGravity;
+      if (!acc) return;
+      const mag = Math.sqrt(
+        (acc.x ?? 0) ** 2 + (acc.y ?? 0) ** 2 + (acc.z ?? 0) ** 2
+      );
+      const now = Date.now();
+      if (mag > 12.2 && now - lastStepMs > 380) {
+        lastStepMs = now;
+        saveData((prev) => {
+          const cur = prev.healthMetrics?.[prev.currentDate];
+          return {
+            ...prev,
+            healthMetrics: {
+              ...(prev.healthMetrics ?? {}),
+              [prev.currentDate]: {
+                date: prev.currentDate,
+                steps: (cur?.steps ?? 0) + 1,
+                screenTimeMinutes: cur?.screenTimeMinutes ?? 0,
+                source: "Synced",
+                updatedAt: new Date().toISOString(),
+              },
+            },
+          };
+        });
+      }
+    };
+    window.addEventListener("devicemotion", onMotion);
+    return () => window.removeEventListener("devicemotion", onMotion);
+  }, [pedometerOn, saveData]);
 
   // Task handlers
   const handleStatusChange = (id: string, status: TaskStatus) => {
@@ -859,7 +1013,7 @@ export function DooShvXmApp() {
 
           {activeTab === "today" && (
             <div className="space-y-5">
-              {/* Hero Social, Motto, XP & 5 Streak Rings */}
+              {/* Hero Social, Motto, XP, Steps, Next Action & 5 Streak Rings */}
               <HeroIdentityBar
                 data={data}
                 gymStreak={streaks.gymStreak}
@@ -867,10 +1021,36 @@ export function DooShvXmApp() {
                 waterMl={todayWaterMl}
                 codingDone={codingDoneToday}
                 zeroRuleBreakDays={zeroRuleBreakTrades}
+                stepsToday={data.healthMetrics?.[data.currentDate]?.steps ?? 0}
+                nextActionTitle={
+                  data.tasks.find((t) => t.status === "pending")?.title ??
+                  "Daily Review"
+                }
+                onAddSteps={(delta) =>
+                  saveData((prev) => {
+                    const cur = prev.healthMetrics?.[prev.currentDate];
+                    return {
+                      ...prev,
+                      healthMetrics: {
+                        ...(prev.healthMetrics ?? {}),
+                        [prev.currentDate]: {
+                          date: prev.currentDate,
+                          steps: (cur?.steps ?? 0) + delta,
+                          screenTimeMinutes: cur?.screenTimeMinutes ?? 0,
+                          source: "Manual",
+                          updatedAt: new Date().toISOString(),
+                        },
+                      },
+                    };
+                  })
+                }
+                onStartNextAction={() => {
+                  const next = data.tasks.find((t) => t.status === "pending");
+                  if (next) handleStartSprintForTask(next);
+                }}
                 onUpdateMotto={(motto) =>
                   saveData((prev) => ({ ...prev, motto }))
                 }
-                onOpenIgExport={() => setShowIgModal(true)}
               />
 
               {/* Live Auto-Location, Smart Zones & AI Next-Best-Action Advisor */}
@@ -926,38 +1106,32 @@ export function DooShvXmApp() {
                     <AlertCircle className="w-3.5 h-3.5" />
                     Distraction +1 ({data.xp?.distractionCountToday ?? 0})
                   </button>
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
-                    <Footprints className="w-3.5 h-3.5" />
-                    <span>
-                      {(
-                        data.healthMetrics?.[data.currentDate]?.steps ?? 0
-                      ).toLocaleString()}{" "}
-                      steps
-                    </span>
-                    <button
-                      onClick={() =>
-                        saveData((prev) => {
-                          const cur = prev.healthMetrics?.[prev.currentDate];
-                          return {
-                            ...prev,
-                            healthMetrics: {
-                              ...(prev.healthMetrics ?? {}),
-                              [prev.currentDate]: {
-                                date: prev.currentDate,
-                                steps: (cur?.steps ?? 0) + 1000,
-                                screenTimeMinutes: cur?.screenTimeMinutes ?? 0,
-                                source: "Manual",
-                                updatedAt: new Date().toISOString(),
-                              },
-                            },
-                          };
-                        })
+                  <button
+                    onClick={() => {
+                      const reqPerm = (
+                        DeviceMotionEvent as unknown as {
+                          requestPermission?: () => Promise<string>;
+                        }
+                      )?.requestPermission;
+                      if (typeof reqPerm === "function") {
+                        reqPerm()
+                          .then((res) => {
+                            if (res === "granted") setPedometerOn((v) => !v);
+                          })
+                          .catch(() => setPedometerOn((v) => !v));
+                      } else {
+                        setPedometerOn((v) => !v);
                       }
-                      className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold cursor-pointer"
-                    >
-                      +1k
-                    </button>
-                  </div>
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
+                      pedometerOn
+                        ? "bg-emerald-600 text-white shadow-sm"
+                        : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    }`}
+                  >
+                    <Footprints className="w-3.5 h-3.5" />
+                    {pedometerOn ? "Live Steps ON" : "Live Step Sensor"}
+                  </button>
                 </div>
               </div>
 
