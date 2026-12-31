@@ -5,15 +5,34 @@ import Image from "next/image";
 interface BrandLogoProps {
   size?: "sm" | "md" | "lg";
   showMotto?: boolean;
+  onClick?: () => void;
 }
 
-export function BrandLogo({ size = "md", showMotto = false }: BrandLogoProps) {
+export function BrandLogo({
+  size = "md",
+  showMotto = false,
+  onClick,
+}: BrandLogoProps) {
   const iconSize = size === "sm" ? 32 : size === "lg" ? 64 : 42;
   const textSize =
     size === "sm" ? "text-base sm:text-lg" : size === "lg" ? "text-3xl" : "text-xl";
 
   return (
-    <div className="flex items-center gap-2 sm:gap-3 select-none min-w-0">
+    <div
+      onClick={onClick}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") onClick();
+            }
+          : undefined
+      }
+      className={`flex items-center gap-2 sm:gap-3 select-none min-w-0 ${
+        onClick ? "cursor-pointer hover:opacity-90 transition" : ""
+      }`}
+    >
       <div
         className="relative shrink-0 rounded-xl sm:rounded-2xl overflow-hidden shadow-md ring-2 ring-[#4B43B8]/30 dark:ring-white/20"
         style={{ width: iconSize, height: iconSize }}

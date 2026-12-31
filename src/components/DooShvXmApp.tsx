@@ -49,6 +49,7 @@ import {
   Command,
   Dumbbell,
   Flame,
+  Footprints,
   GraduationCap,
   Home,
   Moon,
@@ -663,7 +664,11 @@ export function DooShvXmApp() {
         {/* Desktop Sidebar */}
         <aside className="hidden lg:flex flex-col justify-between w-64 shrink-0 glass-card rounded-3xl p-5 h-[calc(100vh-3rem)] sticky top-6">
           <div className="space-y-7">
-            <BrandLogo size="md" showMotto />
+            <BrandLogo
+              size="md"
+              showMotto
+              onClick={() => setShowIgModal(true)}
+            />
 
             <nav className="space-y-1.5">
               {navItems.map((item) => {
@@ -756,7 +761,7 @@ export function DooShvXmApp() {
           {/* Top Header */}
           <header className="flex items-center justify-between gap-2 min-w-0">
             <div className="lg:hidden min-w-0">
-              <BrandLogo size="sm" />
+              <BrandLogo size="sm" onClick={() => setShowIgModal(true)} />
             </div>
 
             <div className="hidden lg:block min-w-0">
@@ -921,6 +926,38 @@ export function DooShvXmApp() {
                     <AlertCircle className="w-3.5 h-3.5" />
                     Distraction +1 ({data.xp?.distractionCountToday ?? 0})
                   </button>
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+                    <Footprints className="w-3.5 h-3.5" />
+                    <span>
+                      {(
+                        data.healthMetrics?.[data.currentDate]?.steps ?? 0
+                      ).toLocaleString()}{" "}
+                      steps
+                    </span>
+                    <button
+                      onClick={() =>
+                        saveData((prev) => {
+                          const cur = prev.healthMetrics?.[prev.currentDate];
+                          return {
+                            ...prev,
+                            healthMetrics: {
+                              ...(prev.healthMetrics ?? {}),
+                              [prev.currentDate]: {
+                                date: prev.currentDate,
+                                steps: (cur?.steps ?? 0) + 1000,
+                                screenTimeMinutes: cur?.screenTimeMinutes ?? 0,
+                                source: "Manual",
+                                updatedAt: new Date().toISOString(),
+                              },
+                            },
+                          };
+                        })
+                      }
+                      className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold cursor-pointer"
+                    >
+                      +1k
+                    </button>
+                  </div>
                 </div>
               </div>
 
