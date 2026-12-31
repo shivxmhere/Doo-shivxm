@@ -190,7 +190,7 @@ export function LiveGuidanceCard({
   };
 
   return (
-    <div className="glass-card rounded-3xl p-4 sm:p-5 space-y-3 border-l-4 border-l-[#00C4F0]">
+    <div className="glass-card rounded-3xl p-4 sm:p-5 space-y-3 border-l-4 border-l-[#00C4F0] w-full max-w-full overflow-hidden">
       {/* Top Location & Smart Zone Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 min-w-0">

@@ -659,7 +659,7 @@ export function DooShvXmApp() {
     <>
       <SplashScreen ready={hydrated} userName={data.settings.userName} />
 
-      <div className="min-h-screen flex flex-col lg:flex-row max-w-[1440px] mx-auto px-3 sm:px-6 py-4 sm:py-6 gap-6 pb-28 lg:pb-6">
+      <div className="min-h-screen w-full max-w-[1440px] mx-auto flex flex-col lg:flex-row px-3 sm:px-6 py-4 sm:py-6 gap-5 pb-28 lg:pb-6 overflow-x-clip">
         {/* Desktop Sidebar */}
         <aside className="hidden lg:flex flex-col justify-between w-64 shrink-0 glass-card rounded-3xl p-5 h-[calc(100vh-3rem)] sticky top-6">
           <div className="space-y-7">

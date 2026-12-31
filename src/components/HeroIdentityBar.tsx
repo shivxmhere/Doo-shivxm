@@ -133,10 +133,10 @@ export function HeroIdentityBar({
   };
 
   return (
-    <div className="glass-card rounded-3xl p-4 sm:p-5 space-y-4">
+    <div className="glass-card rounded-3xl p-4 sm:p-5 space-y-4 w-full max-w-full overflow-hidden">
       {/* Top Row: Motto + XP Level + Share IG Button */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 flex-1 min-w-0">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 min-w-0">
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
           {editingMotto ? (
             <div className="flex items-center gap-2 flex-1">
               <input
@@ -163,7 +163,7 @@ export function HeroIdentityBar({
             </div>
           ) : (
             <>
-              <span className="px-3 py-1 rounded-full bg-[#4338CA] text-white text-[11px] font-extrabold tracking-wider uppercase truncate shadow-sm">
+              <span className="px-3 py-1 rounded-full bg-[#4338CA] text-white text-[11px] font-extrabold tracking-wider uppercase max-w-full truncate shadow-sm">
                 {motto.pinned}
               </span>
               <button
