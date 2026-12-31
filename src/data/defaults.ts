@@ -424,6 +424,7 @@ export function createDefaultAppData(dateStr = ""): AppData {
       status: "Manual",
       updatedAt: 0,
     },
+    songLogs: [],
     todayMood: undefined,
     todaySprintsCompleted: 0,
     todayFocusMinutes: 0,

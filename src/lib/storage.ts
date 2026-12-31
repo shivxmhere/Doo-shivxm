@@ -209,6 +209,7 @@ export function migrateAppData(raw: Partial<AppData>): AppData {
     aiQueue: Array.isArray(raw.aiQueue) ? raw.aiQueue : [],
     smartZones: Array.isArray(raw.smartZones) ? raw.smartZones : [],
     locationState: raw.locationState ?? defaults.locationState,
+    songLogs: Array.isArray(raw.songLogs) ? raw.songLogs : [],
     weatherCache: raw.weatherCache,
     settings: { ...defaults.settings, ...(raw.settings ?? {}) },
   };

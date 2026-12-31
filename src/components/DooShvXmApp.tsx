@@ -9,6 +9,7 @@ import { GymFuelWalletView } from "@/components/GymFuelWalletView";
 import { HeroIdentityBar } from "@/components/HeroIdentityBar";
 import { InstagramReportModal } from "@/components/InstagramReportModal";
 import { LiveGuidanceCard } from "@/components/LiveGuidanceCard";
+import { MusicTrackerView } from "@/components/MusicTrackerView";
 import { RemindersPanel } from "@/components/RemindersPanel";
 import { SettingsBackupModal } from "@/components/SettingsBackupModal";
 import { SplashScreen } from "@/components/SplashScreen";
@@ -51,6 +52,7 @@ import {
   GraduationCap,
   Home,
   Moon,
+  Music,
   Plus,
   Search,
   Settings,
@@ -63,6 +65,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 type ActiveTab =
   | "today"
   | "gym"
+  | "music"
   | "academics"
   | "trading"
   | "analytics"
@@ -465,6 +468,32 @@ export function DooShvXmApp() {
       setShowCommandPalette(false);
       return "Opened XAUUSD Trading Hub.";
     }
+    if (low.startsWith("song ")) {
+      const songTitle = raw.slice(5).trim();
+      if (songTitle) {
+        saveData((prev) => ({
+          ...prev,
+          songLogs: [
+            {
+              id: `song-${Date.now()}`,
+              date: prev.currentDate,
+              timestamp: new Date().toISOString(),
+              title: songTitle,
+              artist: "Unknown Artist",
+              vibe: "Deep Focus",
+              durationMinutes: 4,
+            },
+            ...(prev.songLogs ?? []),
+          ],
+        }));
+        return `Logged song "${songTitle}" to Music Tracker!`;
+      }
+    }
+    if (low.includes("music") || low.includes("song")) {
+      setActiveTab("music");
+      setShowCommandPalette(false);
+      return "Opened Music & Repeat Tracker.";
+    }
     if (low.includes("academics")) {
       setActiveTab("academics");
       setShowCommandPalette(false);
@@ -606,6 +635,7 @@ export function DooShvXmApp() {
   const navItems: { id: ActiveTab; label: string; icon: typeof Home }[] = [
     { id: "today", label: "Today", icon: Home },
     { id: "gym", label: "Gym & Fuel", icon: Dumbbell },
+    { id: "music", label: "Music", icon: Music },
     { id: "academics", label: "Academics", icon: GraduationCap },
     { id: "trading", label: "Trading", icon: TrendingUp },
     { id: "analytics", label: "Insights", icon: BarChart3 },
@@ -1156,6 +1186,10 @@ export function DooShvXmApp() {
 
           {activeTab === "gym" && (
             <GymFuelWalletView data={data} onUpdateData={saveData} />
+          )}
+
+          {activeTab === "music" && (
+            <MusicTrackerView data={data} onUpdateData={saveData} />
           )}
 
           {activeTab === "academics" && (

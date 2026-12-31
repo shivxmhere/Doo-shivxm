@@ -344,6 +344,23 @@ export interface AppSettings {
   apiKeys?: ApiKeysConfig;
 }
 
+export type SongVibe =
+  | "Gym Hype"
+  | "Deep Focus"
+  | "Trading Calm"
+  | "Chill / Drive"
+  | "Late Night";
+
+export interface SongPlayLog {
+  id: string;
+  date: string; // YYYY-MM-DD
+  timestamp: string; // ISO
+  title: string;
+  artist: string;
+  vibe: SongVibe;
+  durationMinutes: number;
+}
+
 export interface AppData {
   schemaVersion?: number;
   version: number;
@@ -370,6 +387,7 @@ export interface AppData {
   weatherCache?: WeatherCache;
   smartZones?: SmartZone[];
   locationState?: LocationState;
+  songLogs?: SongPlayLog[];
   todayMood?: MoodLevel;
   todaySprintsCompleted: number;
   todayFocusMinutes: number;
