@@ -13,6 +13,7 @@ interface InstagramReportModalProps {
   onClose: () => void;
 }
 
+type ReportScope = "weekly" | "today";
 type FormatMode = "story" | "feed";
 type ThemePreset = "lavender" | "midnight" | "daylight";
 
@@ -25,6 +26,7 @@ export function InstagramReportModal({
   onClose,
 }: InstagramReportModalProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [scope, setScope] = useState<ReportScope>("weekly");
   const [format, setFormat] = useState<FormatMode>("story");
   const [theme, setTheme] = useState<ThemePreset>("lavender");
   const [privacyMask, setPrivacyMask] = useState(true);
@@ -100,9 +102,26 @@ export function InstagramReportModal({
       ctx.restore();
     }
 
-    ctx.fillStyle = isDark ? "#9D99FF" : "#4B46A8";
+    ctx.fillStyle = isDark ? "#A5A1FF" : "#362F8F";
     ctx.font = "800 58px sans-serif";
-    ctx.fillText("Doo ShvXm", pad + 160, y + 65);
+    ctx.fillText("Doo ", pad + 160, y + 65);
+    const dooW = ctx.measureText("Doo ").width;
+    ctx.fillStyle = isDark ? "#8489FF" : "#4E46E5";
+    ctx.fillText("Shv", pad + 160 + dooW, y + 65);
+    const shvW = ctx.measureText("Shv").width;
+    const xGrad = ctx.createLinearGradient(
+      pad + 160 + dooW + shvW,
+      y + 15,
+      pad + 160 + dooW + shvW + 44,
+      y + 70
+    );
+    xGrad.addColorStop(0, "#00E1FF");
+    xGrad.addColorStop(1, "#5B46F6");
+    ctx.fillStyle = xGrad;
+    ctx.fillText("X", pad + 160 + dooW + shvW, y + 65);
+    const xW = ctx.measureText("X").width;
+    ctx.fillStyle = isDark ? "#8489FF" : "#4E46E5";
+    ctx.fillText("m", pad + 160 + dooW + shvW + xW, y + 65);
 
     ctx.fillStyle = textMuted;
     ctx.font = "700 24px sans-serif";
@@ -114,7 +133,7 @@ export function InstagramReportModal({
 
     y += 180;
 
-    // Week Range & Grade Badge
+    // Scope Range & Grade Badge
     ctx.fillStyle = cardFill;
     ctx.beginPath();
     ctx.roundRect(pad, y, w - pad * 2, 170, 36);
@@ -122,7 +141,11 @@ export function InstagramReportModal({
 
     ctx.fillStyle = textMuted;
     ctx.font = "700 26px sans-serif";
-    ctx.fillText(`WEEKLY REPORT • ${weekRange.toUpperCase()}`, pad + 40, y + 58);
+    const headerLabel =
+      scope === "today"
+        ? `TODAY REPORT • ${(data.currentDate || "TODAY").toUpperCase()}`
+        : `WEEKLY REPORT • ${weekRange.toUpperCase()}`;
+    ctx.fillText(headerLabel, pad + 40, y + 58);
 
     ctx.fillStyle = textPrimary;
     ctx.font = "800 54px sans-serif";
@@ -141,33 +164,69 @@ export function InstagramReportModal({
 
     y += 210;
 
-    // Metric Tiles (2 columns x 3 rows)
-    const tiles = [
-      { label: "COMPLETION", value: `${completionPct}%`, accent: "#5B62F6" },
-      { label: "5:30 AM GYM", value: `${gymStreak}d Streak`, accent: "#FF7A45" },
-      {
-        label: "STEPS TODAY",
-        value: `${(todayHealth?.steps ?? 0).toLocaleString()}`,
-        accent: "#10B981",
-      },
-      {
-        label: "BULK FUEL",
-        value: `${totalCal} kcal • ${totalPro}g P`,
-        accent: "#00C4F0",
-      },
-      {
-        label: "SCREEN TIME",
-        value: `${Math.round((todayHealth?.screenTimeMinutes ?? 0) / 60 * 10) / 10}h`,
-        accent: "#F59E0B",
-      },
-      {
-        label: "WALLET / PNL",
-        value: privacyMask
-          ? "•••••• (Masked)"
-          : `₹${(data.wallet?.totalBalanceInr ?? 0).toLocaleString()}`,
-        accent: "#8B5CF6",
-      },
-    ];
+    const doneToday = data.tasks.filter((t) => t.status === "done").length;
+    const tiles =
+      scope === "today"
+        ? [
+            {
+              label: "BLOCKS DONE",
+              value: `${doneToday}/${data.tasks.length}`,
+              accent: "#4F46E5",
+            },
+            {
+              label: "SPRINTS TODAY",
+              value: `${data.todaySprintsCompleted} (${data.todayFocusMinutes}m)`,
+              accent: "#FF6B35",
+            },
+            {
+              label: "STEPS TODAY",
+              value: `${(todayHealth?.steps ?? 0).toLocaleString()}`,
+              accent: "#10B981",
+            },
+            {
+              label: "BULK FUEL",
+              value: `${totalCal} kcal • ${totalPro}g P`,
+              accent: "#00B4FF",
+            },
+            {
+              label: "GYM STREAK",
+              value: `${gymStreak}d Streak`,
+              accent: "#F59E0B",
+            },
+            {
+              label: "WALLET / PNL",
+              value: privacyMask
+                ? "•••••• (Masked)"
+                : `₹${(data.wallet?.totalBalanceInr ?? 0).toLocaleString()}`,
+              accent: "#7C3AED",
+            },
+          ]
+        : [
+            { label: "COMPLETION", value: `${completionPct}%`, accent: "#4F46E5" },
+            { label: "5:30 AM GYM", value: `${gymStreak}d Streak`, accent: "#FF6B35" },
+            {
+              label: "STEPS TODAY",
+              value: `${(todayHealth?.steps ?? 0).toLocaleString()}`,
+              accent: "#10B981",
+            },
+            {
+              label: "BULK FUEL",
+              value: `${totalCal} kcal • ${totalPro}g P`,
+              accent: "#00B4FF",
+            },
+            {
+              label: "SCREEN TIME",
+              value: `${Math.round(((todayHealth?.screenTimeMinutes ?? 0) / 60) * 10) / 10}h`,
+              accent: "#F59E0B",
+            },
+            {
+              label: "WALLET / PNL",
+              value: privacyMask
+                ? "•••••• (Masked)"
+                : `₹${(data.wallet?.totalBalanceInr ?? 0).toLocaleString()}`,
+              accent: "#7C3AED",
+            },
+          ];
 
     const colW = (w - pad * 2 - 28) / 2;
     const tileH = format === "story" ? 210 : 165;
@@ -212,6 +271,7 @@ export function InstagramReportModal({
       y + 112
     );
   }, [
+    scope,
     format,
     theme,
     privacyMask,
@@ -262,6 +322,25 @@ export function InstagramReportModal({
 
         {/* Controls */}
         <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex p-1 rounded-full bg-black/5 dark:bg-white/10">
+            <button
+              onClick={() => setScope("weekly")}
+              className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${
+                scope === "weekly" ? "bg-[#4F46E5] text-white" : ""
+              }`}
+            >
+              Weekly
+            </button>
+            <button
+              onClick={() => setScope("today")}
+              className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${
+                scope === "today" ? "bg-[#4F46E5] text-white" : ""
+              }`}
+            >
+              Today
+            </button>
+          </div>
+
           <div className="inline-flex p-1 rounded-full bg-black/5 dark:bg-white/10">
             <button
               onClick={() => setFormat("story")}

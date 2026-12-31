@@ -627,7 +627,7 @@ export function DooShvXmApp() {
 
   return (
     <>
-      <SplashScreen ready={hydrated} />
+      <SplashScreen ready={hydrated} userName={data.settings.userName} />
 
       <div className="min-h-screen flex flex-col lg:flex-row max-w-[1440px] mx-auto px-3 sm:px-6 py-4 sm:py-6 gap-6 pb-28 lg:pb-6">
         {/* Desktop Sidebar */}
@@ -724,13 +724,13 @@ export function DooShvXmApp() {
         {/* Main Content Area */}
         <main className="flex-1 min-w-0 space-y-5">
           {/* Top Header */}
-          <header className="flex flex-wrap items-center justify-between gap-3">
-            <div className="lg:hidden">
+          <header className="flex items-center justify-between gap-2 min-w-0">
+            <div className="lg:hidden min-w-0">
               <BrandLogo size="sm" />
             </div>
 
-            <div className="hidden lg:block">
-              <p className="text-xs font-bold text-[#5C637A] dark:text-[#9AA3BF]">
+            <div className="hidden lg:block min-w-0">
+              <p className="text-xs font-bold text-[#433E68] dark:text-[#B4BCE0]">
                 {data.currentDate
                   ? new Date(`${data.currentDate}T12:00:00`).toLocaleDateString(
                       "en-US",
@@ -742,47 +742,47 @@ export function DooShvXmApp() {
                     )
                   : "Today"}
               </p>
-              <h1 className="text-2xl font-extrabold tracking-tight">
+              <h1 className="text-2xl font-extrabold tracking-tight text-[#171433] dark:text-white">
                 Hey {data.settings.userName},{" "}
-                <span className="text-[#5B62F6] dark:text-[#8E94FF]">
+                <span className="text-[#4338CA] dark:text-[#A5B4FC]">
                   how&apos;s your energy today?
                 </span>
               </h1>
             </div>
 
-            <div className="flex items-center gap-2 ml-auto">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <div className="relative hidden sm:block">
-                <Search className="w-4 h-4 text-[#5C637A] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Search className="w-4 h-4 text-[#433E68] absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search sprints..."
-                  className="pl-9 pr-4 py-2 rounded-full text-xs font-medium bg-white/70 dark:bg-white/10 border border-white/80 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-[#5B62F6]/40 w-40 md:w-48"
+                  className="pl-9 pr-4 py-2 rounded-full text-xs font-medium bg-white/85 dark:bg-white/10 border border-[#4F46E5]/15 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/40 w-40 md:w-48"
                 />
               </div>
 
-              <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full bg-white/60 dark:bg-white/10 text-[10px] font-bold text-[#5C637A] dark:text-[#9AA3BF]">
+              <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full bg-white/75 dark:bg-white/10 text-[10px] font-bold text-[#433E68] dark:text-[#B4BCE0]">
                 {saveState === "saving" ? "Saving..." : "Saved locally"}
               </span>
 
               <button
                 onClick={() => setShowCommandPalette(true)}
                 title="Command Palette (Ctrl/Cmd + K)"
-                className="flex items-center gap-1.5 px-3 py-2 rounded-full glass-card text-xs font-bold cursor-pointer"
+                className="flex items-center justify-center gap-1 w-9 h-9 sm:w-auto sm:px-3 sm:py-2 rounded-full glass-card text-xs font-bold cursor-pointer shrink-0"
               >
-                <Command className="w-3.5 h-3.5 text-[#5B62F6]" />
+                <Command className="w-3.5 h-3.5 text-[#4338CA] dark:text-[#A5B4FC]" />
                 <span className="hidden md:inline">Ctrl+K</span>
               </button>
 
               <button
                 onClick={() => setActiveTab("reminders")}
                 aria-label="Open Reminders"
-                className="relative w-10 h-10 rounded-full glass-card flex items-center justify-center cursor-pointer"
+                className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full glass-card flex items-center justify-center cursor-pointer shrink-0"
               >
-                <Bell className="w-4 h-4" />
+                <Bell className="w-4 h-4 text-[#171433] dark:text-white" />
                 {enabledRemindersCount > 0 && (
-                  <span className="absolute top-2 right-2.5 w-2 h-2 rounded-full bg-[#FF7A45]" />
+                  <span className="absolute top-1.5 right-2 w-2 h-2 rounded-full bg-[#FF6B35]" />
                 )}
               </button>
 
@@ -793,30 +793,30 @@ export function DooShvXmApp() {
                   })
                 }
                 aria-label="Toggle theme"
-                className="lg:hidden w-10 h-10 rounded-full glass-card flex items-center justify-center cursor-pointer"
+                className="lg:hidden w-9 h-9 rounded-full glass-card flex items-center justify-center cursor-pointer shrink-0"
               >
                 {data.settings.theme === "light" ? (
-                  <Moon className="w-4 h-4" />
+                  <Moon className="w-4 h-4 text-[#362F8F]" />
                 ) : (
-                  <Sun className="w-4 h-4" />
+                  <Sun className="w-4 h-4 text-amber-300" />
                 )}
               </button>
 
               <button
                 onClick={() => setShowSettingsModal(true)}
                 aria-label="Settings and Backup"
-                className="w-10 h-10 rounded-full glass-card flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full glass-card flex items-center justify-center cursor-pointer shrink-0"
               >
-                <Settings className="w-4 h-4" />
+                <Settings className="w-4 h-4 text-[#171433] dark:text-white" />
               </button>
             </div>
           </header>
 
           {/* Mobile Greeting */}
           <div className="lg:hidden">
-            <h1 className="text-xl font-extrabold tracking-tight">
+            <h1 className="text-lg font-extrabold tracking-tight text-[#171433] dark:text-white">
               Hey {data.settings.userName},{" "}
-              <span className="text-[#5B62F6] dark:text-[#8E94FF]">
+              <span className="text-[#4338CA] dark:text-[#A5B4FC]">
                 how&apos;s your energy today?
               </span>
             </h1>

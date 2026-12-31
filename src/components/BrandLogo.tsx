@@ -8,14 +8,14 @@ interface BrandLogoProps {
 }
 
 export function BrandLogo({ size = "md", showMotto = false }: BrandLogoProps) {
-  const iconSize = size === "sm" ? 34 : size === "lg" ? 64 : 42;
+  const iconSize = size === "sm" ? 32 : size === "lg" ? 64 : 42;
   const textSize =
-    size === "sm" ? "text-lg" : size === "lg" ? "text-3xl" : "text-xl";
+    size === "sm" ? "text-base sm:text-lg" : size === "lg" ? "text-3xl" : "text-xl";
 
   return (
-    <div className="flex items-center gap-3 select-none">
+    <div className="flex items-center gap-2 sm:gap-3 select-none min-w-0">
       <div
-        className="relative shrink-0 rounded-2xl overflow-hidden shadow-md ring-2 ring-white/80 dark:ring-white/15"
+        className="relative shrink-0 rounded-xl sm:rounded-2xl overflow-hidden shadow-md ring-2 ring-[#4B43B8]/30 dark:ring-white/20"
         style={{ width: iconSize, height: iconSize }}
       >
         <Image
@@ -27,15 +27,17 @@ export function BrandLogo({ size = "md", showMotto = false }: BrandLogoProps) {
           priority
         />
       </div>
-      <div className="flex flex-col leading-tight">
-        <span className={`font-extrabold tracking-tight ${textSize}`}>
-          <span className="text-[#4B46A8] dark:text-[#9D99FF]">Doo </span>
-          <span className="text-[#5B62F6] dark:text-[#7C82FF]">Shv</span>
-          <span className="text-[#00C4F0]">X</span>
-          <span className="text-[#5B62F6] dark:text-[#7C82FF]">m</span>
+      <div className="flex flex-col leading-tight min-w-0">
+        <span className={`font-extrabold tracking-tight truncate ${textSize}`}>
+          <span className="text-[#362F8F] dark:text-[#A5A1FF]">Doo </span>
+          <span className="text-[#4E46E5] dark:text-[#8489FF]">Shv</span>
+          <span className="bg-gradient-to-br from-[#00E1FF] via-[#00B4FF] to-[#5B46F6] bg-clip-text text-transparent font-black">
+            X
+          </span>
+          <span className="text-[#4E46E5] dark:text-[#8489FF]">m</span>
         </span>
         {showMotto && (
-          <span className="text-[10px] font-bold tracking-[0.14em] uppercase text-[#5C637A] dark:text-[#9AA3BF] mt-0.5">
+          <span className="text-[10px] font-extrabold tracking-[0.12em] uppercase text-[#3F3A6E] dark:text-[#A5B4FC] mt-0.5 truncate">
             Fast-Switch Productivity • Gym • Trading
           </span>
         )}

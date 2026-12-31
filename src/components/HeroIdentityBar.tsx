@@ -72,10 +72,12 @@ function StreakRing({
         <Icon className="w-3.5 h-3.5 absolute" style={{ color }} />
       </div>
       <div className="min-w-0">
-        <p className="text-[10px] font-bold text-[#5C637A] dark:text-[#9AA3BF] truncate">
+        <p className="text-[11px] font-bold text-[#3F3A6E] dark:text-[#B4BCE0] truncate">
           {label}
         </p>
-        <p className="text-xs font-extrabold">{valueText}</p>
+        <p className="text-xs font-extrabold text-[#171433] dark:text-white">
+          {valueText}
+        </p>
       </div>
     </div>
   );
@@ -161,7 +163,7 @@ export function HeroIdentityBar({
             </div>
           ) : (
             <>
-              <span className="px-3 py-1 rounded-full bg-[#5B62F6]/12 text-[#5B62F6] dark:text-[#989DFF] text-[11px] font-extrabold tracking-wider uppercase truncate">
+              <span className="px-3 py-1 rounded-full bg-[#4338CA] text-white text-[11px] font-extrabold tracking-wider uppercase truncate shadow-sm">
                 {motto.pinned}
               </span>
               <button
@@ -205,9 +207,9 @@ export function HeroIdentityBar({
 
           <button
             onClick={onOpenIgExport}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-gradient-to-r from-[#5B62F6] to-[#00C4F0] text-white text-xs font-bold shadow-md hover:opacity-95 transition cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-gradient-to-r from-[#4338CA] via-[#5B62F6] to-[#00B4FF] text-white text-xs font-extrabold shadow-md hover:opacity-95 transition cursor-pointer"
           >
-            <Share2 className="w-3.5 h-3.5" /> Share Weekly IG
+            <Share2 className="w-3.5 h-3.5" /> Share IG Report
           </button>
         </div>
       </div>
