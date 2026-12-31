@@ -364,6 +364,7 @@ export interface SongPlayLog {
 export interface AppData {
   schemaVersion?: number;
   version: number;
+  updatedAt?: number;
   currentDate: string;
   tasks: ScheduleTask[];
   reminders: ReminderItem[];

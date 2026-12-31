@@ -219,14 +219,19 @@ export const localRepository: DataRepository = {
   async load(): Promise<AppData> {
     const idbData = await readFromIDB();
     const lsData = readFromLocalStorage();
-    const raw = idbData ?? lsData;
+    // Always pick the most recently saved copy between IndexedDB and LocalStorage
+    const raw =
+      idbData && lsData
+        ? (lsData.updatedAt ?? 0) >= (idbData.updatedAt ?? 0)
+          ? lsData
+          : idbData
+        : lsData ?? idbData;
     const isInitialized =
       typeof window !== "undefined" &&
       window.localStorage.getItem(INITIALIZED_FLAG_KEY) === "true";
 
     if (!raw) {
       if (isInitialized) {
-        // Never silently wipe if flag is set and storage had a transient read issue
         const lsRetry = readFromLocalStorage();
         if (lsRetry) return rolloverIfNewDay(migrateAppData(lsRetry));
       }
@@ -254,11 +259,15 @@ export const localRepository: DataRepository = {
     const snapshot = buildTodaySnapshot(data);
     const enriched: AppData = {
       ...data,
+      updatedAt: Date.now(),
       history: {
         ...data.history,
         [data.currentDate]: snapshot,
       },
     };
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(INITIALIZED_FLAG_KEY, "true");
+    }
     writeToLocalStorage(enriched);
     await writeToIDB(enriched);
   },

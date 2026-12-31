@@ -98,7 +98,17 @@ export function DooShvXmApp() {
   const [newsHeadlines, setNewsHeadlines] = useState<NewsHeadline[]>([]);
   const [newsLoading, setNewsLoading] = useState(false);
   const hydratedRef = useRef(false);
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dataRef = useRef<AppData>(data);
+
+  // Immediate synchronous-first save on every click/edit (zero data loss on refresh)
+  const saveData = useCallback((updater: (prev: AppData) => AppData) => {
+    const next = updater(dataRef.current);
+    dataRef.current = next;
+    setData(next);
+    if (!hydratedRef.current) return;
+    setSaveState("saving");
+    localRepository.save(next).then(() => setSaveState("saved"));
+  }, []);
 
   const [timer, setTimer] = useState<TimerState>({
     durationSeconds: 45 * 60,
@@ -128,6 +138,7 @@ export function DooShvXmApp() {
           rotating: true,
         },
       };
+      dataRef.current = withFreshMotto;
       setData(withFreshMotto);
       localRepository.save(withFreshMotto);
       setTimer((prev) => ({
@@ -176,38 +187,20 @@ export function DooShvXmApp() {
       .then((r) => r.json())
       .then((w) => {
         if (w?.city) {
-          setData((prev) => {
-            const next: AppData = {
-              ...prev,
-              weatherCache: {
-                city: w.city,
-                tempC: Number(w.tempC ?? 24),
-                condition: String(w.condition ?? "Clear"),
-                aqiLabel: w.aqiLabel,
-                fetchedAt: Date.now(),
-              },
-            };
-            localRepository.save(next);
-            return next;
-          });
+          saveData((prev) => ({
+            ...prev,
+            weatherCache: {
+              city: w.city,
+              tempC: Number(w.tempC ?? 24),
+              condition: String(w.condition ?? "Clear"),
+              aqiLabel: w.aqiLabel,
+              fetchedAt: Date.now(),
+            },
+          }));
         }
       })
       .catch(() => {});
-  }, [hydrated, data.weatherCache?.fetchedAt, data.settings.apiKeys?.city, data.settings.apiKeys?.weatherKey]);
-
-  // Auto-save whenever data changes after hydration (150ms debounce + immediate IDB/LS write)
-  const saveData = useCallback((updater: (prev: AppData) => AppData) => {
-    setData((prev) => {
-      const next = updater(prev);
-      if (!hydratedRef.current) return next;
-      setSaveState("saving");
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(() => {
-        localRepository.save(next).then(() => setSaveState("saved"));
-      }, 150);
-      return next;
-    });
-  }, []);
+  }, [hydrated, data.weatherCache?.fetchedAt, data.settings.apiKeys?.city, data.settings.apiKeys?.weatherKey, saveData]);
 
   // Sprint Timer tick
   const timerCompletedRef = useRef(false);
@@ -789,11 +782,13 @@ export function DooShvXmApp() {
   const handleImport = async (file: File) => {
     const text = await file.text();
     const restored = await localRepository.importJson(text);
+    dataRef.current = restored;
     setData(restored);
   };
 
   const handleResetSection = async (section: ResetSection) => {
     const next = await localRepository.resetSection(data, section);
+    dataRef.current = next;
     setData(next);
   };
 
