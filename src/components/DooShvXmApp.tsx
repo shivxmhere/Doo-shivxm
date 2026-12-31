@@ -1,10 +1,13 @@
 "use client";
 
+import { NewsHeadline } from "@/app/api/news/route";
 import { AcademicsView } from "@/components/AcademicsView";
 import { AlarmOverlay } from "@/components/AlarmOverlay";
 import { BrandLogo } from "@/components/BrandLogo";
 import { CalendarMoodView } from "@/components/CalendarMoodView";
 import { CommandPalette } from "@/components/CommandPalette";
+import { DailyNewsModal } from "@/components/DailyNewsModal";
+import { DailySparkCard } from "@/components/DailySparkCard";
 import { GymFuelWalletView } from "@/components/GymFuelWalletView";
 import { HeroIdentityBar } from "@/components/HeroIdentityBar";
 import { InstagramReportModal } from "@/components/InstagramReportModal";
@@ -55,6 +58,7 @@ import {
   Home,
   Moon,
   Music,
+  Newspaper,
   Plus,
   Search,
   Settings,
@@ -90,6 +94,9 @@ export function DooShvXmApp() {
   const [activeAlarm, setActiveAlarm] = useState<ReminderItem | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("saved");
   const [pedometerOn, setPedometerOn] = useState(false);
+  const [showNewsModal, setShowNewsModal] = useState(false);
+  const [newsHeadlines, setNewsHeadlines] = useState<NewsHeadline[]>([]);
+  const [newsLoading, setNewsLoading] = useState(false);
   const hydratedRef = useRef(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -409,6 +416,40 @@ export function DooShvXmApp() {
 
     return () => clearInterval(tickId);
   }, [hydrated, saveData]);
+
+  // Fetch Daily Student News & send once-daily headline notification if enabled
+  const fetchDailyNews = useCallback(() => {
+    setNewsLoading(true);
+    fetch("/api/news")
+      .then((r) => r.json())
+      .then((json) => {
+        if (json?.ok && Array.isArray(json.headlines)) {
+          setNewsHeadlines(json.headlines);
+          const today = getTodayDateString();
+          const notifiedKey = "doo_news_notified_date";
+          if (
+            data.settings.notificationsEnabled &&
+            json.headlines[0] &&
+            typeof window !== "undefined" &&
+            window.localStorage.getItem(notifiedKey) !== today
+          ) {
+            window.localStorage.setItem(notifiedKey, today);
+            sendBrowserNotification(
+              "Doo ShvXm • Today's Big News",
+              json.headlines[0].title
+            );
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => setNewsLoading(false));
+  }, [data.settings.notificationsEnabled]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const t = setTimeout(() => fetchDailyNews(), 300);
+    return () => clearTimeout(t);
+  }, [hydrated, fetchDailyNews]);
 
   // Live Accelerometer Step Detector (when enabled on mobile)
   useEffect(() => {
@@ -956,6 +997,19 @@ export function DooShvXmApp() {
               </span>
 
               <button
+                onClick={() => setShowNewsModal(true)}
+                title="Daily Student Big News"
+                aria-label="Daily Student Big News"
+                className="relative w-9 h-9 sm:w-auto sm:px-3 sm:py-2 rounded-full glass-card flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer shrink-0"
+              >
+                <Newspaper className="w-4 h-4 text-[#00A8D6]" />
+                <span className="hidden md:inline">News</span>
+                {newsHeadlines.length > 0 && (
+                  <span className="absolute top-1.5 right-1.5 sm:static w-2 h-2 rounded-full bg-[#00C4F0]" />
+                )}
+              </button>
+
+              <button
                 onClick={() => setShowCommandPalette(true)}
                 title="Command Palette (Ctrl/Cmd + K)"
                 className="flex items-center justify-center gap-1 w-9 h-9 sm:w-auto sm:px-3 sm:py-2 rounded-full glass-card text-xs font-bold cursor-pointer shrink-0"
@@ -1052,6 +1106,9 @@ export function DooShvXmApp() {
                   saveData((prev) => ({ ...prev, motto }))
                 }
               />
+
+              {/* Today's Festival / Special Day Gesture & Unique Knowledge Spark */}
+              <DailySparkCard data={data} />
 
               {/* Live Auto-Location, Smart Zones & AI Next-Best-Action Advisor */}
               <LiveGuidanceCard
@@ -1570,6 +1627,14 @@ export function DooShvXmApp() {
           onClose={() => setShowIgModal(false)}
         />
       )}
+
+      <DailyNewsModal
+        open={showNewsModal}
+        headlines={newsHeadlines}
+        loading={newsLoading}
+        onRefresh={fetchDailyNews}
+        onClose={() => setShowNewsModal(false)}
+      />
 
       <AlarmOverlay
         alarm={activeAlarm}
