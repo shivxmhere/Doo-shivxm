@@ -257,15 +257,30 @@ export const DEFAULT_SETTINGS: AppSettings = {
   userName: "Shivam",
   theme: "light",
   soundEnabled: true,
+  alarmTone: "chime",
+  alarmVolume: 0.75,
   notificationsEnabled: false,
   defaultSprintMinutes: 45,
 };
 
+export const DEFAULT_INSTRUMENTS = [
+  "XAUUSD",
+  "EURUSD",
+  "GBPUSD",
+  "USDJPY",
+  "NAS100",
+  "US30",
+  "NIFTY50",
+  "BTCUSD",
+  "ETHUSD",
+];
+
 export const DEFAULT_TRADING_DATA: TradingData = {
+  instruments: DEFAULT_INSTRUMENTS,
   rules: [
     "Max 1% risk per trade (strict SL, never move SL wider)",
     "Max 2 trades per day — stop after 2 losses",
-    "Only trade London / NY Overlap (high liquidity)",
+    "Only trade active session windows (Asian / London / NY)",
     "No FOMO entries; wait for candle close confirmation",
   ],
   mindsetLogs: {},
@@ -367,10 +382,11 @@ export const DEFAULT_MOTTO_PRESETS = [
 
 export function createDefaultAppData(dateStr = ""): AppData {
   return {
-    version: 2,
+    schemaVersion: 3,
+    version: 3,
     currentDate: dateStr,
     tasks: DEFAULT_TASKS.map((t) => ({ ...t })),
-    reminders: DEFAULT_REMINDERS.map((r) => ({ ...r })),
+    reminders: DEFAULT_REMINDERS.map((r) => ({ ...r, repeatDays: [0, 1, 2, 3, 4, 5, 6] })),
     history: {},
     weeklyReflections: {},
     academics: [],
@@ -402,6 +418,12 @@ export function createDefaultAppData(dateStr = ""): AppData {
     healthMetrics: {},
     calendar2027: [],
     aiQueue: [],
+    smartZones: [],
+    locationState: {
+      city: "Patna",
+      status: "Manual",
+      updatedAt: 0,
+    },
     todayMood: undefined,
     todaySprintsCompleted: 0,
     todayFocusMinutes: 0,

@@ -36,6 +36,8 @@ export interface ScheduleTask {
   notes?: string;
 }
 
+export type AlertTone = "chime" | "bell" | "pulse" | "classic" | "silent";
+
 export interface ReminderItem {
   id: string;
   time24: string;
@@ -43,6 +45,8 @@ export interface ReminderItem {
   message: string;
   enabled: boolean;
   category: TaskCategory;
+  repeatDays?: number[]; // 0=Sun..6=Sat
+  snoozedUntil?: number; // epoch ms
   lastTriggeredDate?: string;
 }
 
@@ -135,6 +139,8 @@ export interface TradeJournalEntry {
   id: string;
   date: string;
   pair: string;
+  session?: "Asian" | "London" | "NY";
+  rMultiple?: number;
   setup: string;
   entry: string;
   sl: string;
@@ -152,6 +158,7 @@ export interface TradingRiskCapital {
 }
 
 export interface TradingData {
+  instruments?: string[];
   stages: TradingStage[];
   rules: string[];
   mindsetLogs: Record<string, TradingMindsetLog>;
@@ -308,16 +315,37 @@ export interface TimerState {
   modeLabel: string;
 }
 
+export interface SmartZone {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  radiusMeters: number;
+}
+
+export interface LocationState {
+  lat?: number;
+  lon?: number;
+  city: string;
+  area?: string;
+  status: "Live" | "Cached" | "Manual";
+  activeZoneName?: string;
+  updatedAt: number;
+}
+
 export interface AppSettings {
   userName: string;
   theme: "light" | "dark";
   soundEnabled: boolean;
+  alarmTone?: AlertTone;
+  alarmVolume?: number;
   notificationsEnabled: boolean;
   defaultSprintMinutes: number;
   apiKeys?: ApiKeysConfig;
 }
 
 export interface AppData {
+  schemaVersion?: number;
   version: number;
   currentDate: string;
   tasks: ScheduleTask[];
@@ -340,6 +368,8 @@ export interface AppData {
   calendar2027?: CalendarEvent2027[];
   aiQueue?: AiQueueItem[];
   weatherCache?: WeatherCache;
+  smartZones?: SmartZone[];
+  locationState?: LocationState;
   todayMood?: MoodLevel;
   todaySprintsCompleted: number;
   todayFocusMinutes: number;

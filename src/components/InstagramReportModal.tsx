@@ -241,8 +241,8 @@ export function InstagramReportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
-      <div className="glass-card w-full max-w-3xl rounded-3xl p-5 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto space-y-4">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/55 backdrop-blur-sm">
+      <div className="glass-card w-full sm:max-w-3xl rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 pb-safe shadow-2xl max-h-[92vh] overflow-y-auto space-y-4">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-lg font-extrabold">

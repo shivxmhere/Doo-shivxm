@@ -1,12 +1,14 @@
 "use client";
 
 import { AcademicsView } from "@/components/AcademicsView";
+import { AlarmOverlay } from "@/components/AlarmOverlay";
 import { BrandLogo } from "@/components/BrandLogo";
 import { CalendarMoodView } from "@/components/CalendarMoodView";
 import { CommandPalette } from "@/components/CommandPalette";
 import { GymFuelWalletView } from "@/components/GymFuelWalletView";
 import { HeroIdentityBar } from "@/components/HeroIdentityBar";
 import { InstagramReportModal } from "@/components/InstagramReportModal";
+import { LiveGuidanceCard } from "@/components/LiveGuidanceCard";
 import { RemindersPanel } from "@/components/RemindersPanel";
 import { SettingsBackupModal } from "@/components/SettingsBackupModal";
 import { SplashScreen } from "@/components/SplashScreen";
@@ -21,7 +23,7 @@ import {
   getTodayDateString,
   MOOD_OPTIONS,
 } from "@/data/defaults";
-import { playChime, sendBrowserNotification } from "@/lib/alerts";
+import { playTone, sendBrowserNotification } from "@/lib/alerts";
 import { localRepository } from "@/lib/storage";
 import { computeHabitStreaks, formatWeekRange, getMondayOfDate } from "@/lib/weeklyAnalytics";
 import {
@@ -80,6 +82,10 @@ export function DooShvXmApp() {
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showIgModal, setShowIgModal] = useState(false);
+  const [activeAlarm, setActiveAlarm] = useState<ReminderItem | null>(null);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("saved");
+  const hydratedRef = useRef(false);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [timer, setTimer] = useState<TimerState>({
     durationSeconds: 45 * 60,
@@ -102,6 +108,7 @@ export function DooShvXmApp() {
         modeLabel: `${loaded.settings.defaultSprintMinutes}m Sprint`,
       }));
       setHydrated(true);
+      hydratedRef.current = true;
     });
 
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
@@ -159,11 +166,16 @@ export function DooShvXmApp() {
       .catch(() => {});
   }, [hydrated, data.weatherCache?.fetchedAt, data.settings.apiKeys?.city, data.settings.apiKeys?.weatherKey]);
 
-  // Auto-save whenever data changes after hydration
+  // Auto-save whenever data changes after hydration (150ms debounce + immediate IDB/LS write)
   const saveData = useCallback((updater: (prev: AppData) => AppData) => {
     setData((prev) => {
       const next = updater(prev);
-      localRepository.save(next);
+      if (!hydratedRef.current) return next;
+      setSaveState("saving");
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = setTimeout(() => {
+        localRepository.save(next).then(() => setSaveState("saved"));
+      }, 150);
       return next;
     });
   }, []);
@@ -181,7 +193,12 @@ export function DooShvXmApp() {
           if (!timerCompletedRef.current) {
             timerCompletedRef.current = true;
             const completedMins = Math.round(prev.durationSeconds / 60);
-            if (data.settings.soundEnabled) playChime("sprint");
+            if (data.settings.soundEnabled) {
+              playTone(
+                data.settings.alarmTone ?? "chime",
+                data.settings.alarmVolume ?? 0.75
+              );
+            }
             if (data.settings.notificationsEnabled) {
               sendBrowserNotification(
                 "Sprint Complete! ⚡",
@@ -205,44 +222,67 @@ export function DooShvXmApp() {
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [timer.isRunning, data.settings.soundEnabled, data.settings.notificationsEnabled, saveData]);
+  }, [
+    timer.isRunning,
+    data.settings.soundEnabled,
+    data.settings.alarmTone,
+    data.settings.alarmVolume,
+    data.settings.notificationsEnabled,
+    saveData,
+  ]);
 
-  // Minute-tick Reminder checker
+  // Minute-tick Alarm & Reminder checker (respects repeatDays + snoozedUntil)
   useEffect(() => {
     if (!hydrated) return;
     const checkReminders = () => {
       const now = new Date();
+      const nowMs = now.getTime();
+      const dayOfWeek = now.getDay();
       const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(
         now.getMinutes()
       ).padStart(2, "0")}`;
       const today = getTodayDateString();
 
-      const due = data.reminders.filter(
-        (r) => r.enabled && r.time24 === hhmm && r.lastTriggeredDate !== today
-      );
+      const due = data.reminders.filter((r) => {
+        if (!r.enabled) return false;
+        if (r.snoozedUntil && nowMs >= r.snoozedUntil) return true;
+        const allowedDay = !r.repeatDays || r.repeatDays.includes(dayOfWeek);
+        return allowedDay && r.time24 === hhmm && r.lastTriggeredDate !== today;
+      });
       if (due.length === 0) return;
 
-      due.forEach((r) => {
-        if (data.settings.soundEnabled) playChime("reminder");
-        if (data.settings.notificationsEnabled) {
-          sendBrowserNotification(`Doo ShvXm • ${r.title}`, r.message);
-        }
-      });
+      const first = due[0];
+      setActiveAlarm(first);
+      if (data.settings.soundEnabled) {
+        playTone(
+          data.settings.alarmTone ?? "chime",
+          data.settings.alarmVolume ?? 0.75
+        );
+      }
+      if (data.settings.notificationsEnabled) {
+        due.forEach((r) =>
+          sendBrowserNotification(`Doo ShvXm • ${r.title}`, r.message)
+        );
+      }
 
       saveData((prev) => ({
         ...prev,
         reminders: prev.reminders.map((r) =>
-          due.some((d) => d.id === r.id) ? { ...r, lastTriggeredDate: today } : r
+          due.some((d) => d.id === r.id)
+            ? { ...r, lastTriggeredDate: today, snoozedUntil: undefined }
+            : r
         ),
       }));
     };
 
-    const id = setInterval(checkReminders, 30000);
+    const id = setInterval(checkReminders, 20000);
     return () => clearInterval(id);
   }, [
     hydrated,
     data.reminders,
     data.settings.soundEnabled,
+    data.settings.alarmTone,
+    data.settings.alarmVolume,
     data.settings.notificationsEnabled,
     saveData,
   ]);
@@ -722,6 +762,10 @@ export function DooShvXmApp() {
                 />
               </div>
 
+              <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full bg-white/60 dark:bg-white/10 text-[10px] font-bold text-[#5C637A] dark:text-[#9AA3BF]">
+                {saveState === "saving" ? "Saving..." : "Saved locally"}
+              </span>
+
               <button
                 onClick={() => setShowCommandPalette(true)}
                 title="Command Palette (Ctrl/Cmd + K)"
@@ -792,6 +836,15 @@ export function DooShvXmApp() {
                   saveData((prev) => ({ ...prev, motto }))
                 }
                 onOpenIgExport={() => setShowIgModal(true)}
+              />
+
+              {/* Live Auto-Location, Smart Zones & AI Next-Best-Action Advisor */}
+              <LiveGuidanceCard
+                data={data}
+                onUpdateData={saveData}
+                onStartTask={handleStartSprintForTask}
+                onSwitchTask={handleSwitchSprintNow}
+                onOpenTab={(tab) => setActiveTab(tab)}
               />
 
               {/* Fast-Switch Control Strip: Energy Mode + Switch Now + Distraction +1 + Weather */}
@@ -1033,6 +1086,11 @@ export function DooShvXmApp() {
             <RemindersPanel
               reminders={data.reminders}
               notificationsEnabled={data.settings.notificationsEnabled}
+              alarmTone={data.settings.alarmTone ?? "chime"}
+              alarmVolume={data.settings.alarmVolume ?? 0.75}
+              onUpdateTone={(alarmTone, alarmVolume) =>
+                handleUpdateSettings({ alarmTone, alarmVolume })
+              }
               onEnableNotifications={(enabled) =>
                 handleUpdateSettings({ notificationsEnabled: enabled })
               }
@@ -1042,6 +1100,19 @@ export function DooShvXmApp() {
                   reminders: prev.reminders.map((r) =>
                     r.id === id ? { ...r, enabled: !r.enabled } : r
                   ),
+                }))
+              }
+              onToggleRepeatDay={(id, dayIdx) =>
+                saveData((prev) => ({
+                  ...prev,
+                  reminders: prev.reminders.map((r) => {
+                    if (r.id !== id) return r;
+                    const cur = r.repeatDays ?? [0, 1, 2, 3, 4, 5, 6];
+                    const next = cur.includes(dayIdx)
+                      ? cur.filter((d) => d !== dayIdx)
+                      : [...cur, dayIdx];
+                    return { ...r, repeatDays: next };
+                  }),
                 }))
               }
               onAddReminder={(item: Omit<ReminderItem, "id">) =>
@@ -1189,8 +1260,8 @@ export function DooShvXmApp() {
           )}
         </main>
 
-        {/* Floating Bottom Pill Navigation (Mobile / Tablet — mirrors UI reference) */}
-        <nav className="lg:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-40 glass-pill rounded-full px-2 sm:px-3 py-1.5 sm:py-2 flex items-center gap-1 sm:gap-2">
+        {/* Floating Bottom Pill Navigation (Mobile / Tablet — 44px tap targets, zero horizontal overflow) */}
+        <nav className="lg:hidden fixed bottom-3 left-1/2 -translate-x-1/2 z-40 glass-pill rounded-full px-2 py-1.5 flex items-center gap-1 max-w-[calc(100vw-1rem)] overflow-x-auto no-scrollbar">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -1199,13 +1270,13 @@ export function DooShvXmApp() {
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
                 aria-label={item.label}
-                className={`w-10 h-10 sm:w-12 sm:h-11 rounded-full flex items-center justify-center transition cursor-pointer ${
+                className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
                   active
-                    ? "bg-[#5B62F6] text-white glow-indigo scale-105"
+                    ? "bg-[#5B62F6] text-white glow-indigo"
                     : "text-[#5C637A] dark:text-[#9AA3BF]"
                 }`}
               >
-                <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
+                <Icon className="w-5 h-5" />
               </button>
             );
           })}
@@ -1254,6 +1325,22 @@ export function DooShvXmApp() {
           onClose={() => setShowIgModal(false)}
         />
       )}
+
+      <AlarmOverlay
+        alarm={activeAlarm}
+        onSnooze={(mins) => {
+          if (!activeAlarm) return;
+          const snoozedUntil = Date.now() + mins * 60 * 1000;
+          saveData((prev) => ({
+            ...prev,
+            reminders: prev.reminders.map((r) =>
+              r.id === activeAlarm.id ? { ...r, snoozedUntil } : r
+            ),
+          }));
+          setActiveAlarm(null);
+        }}
+        onDismiss={() => setActiveAlarm(null)}
+      />
     </>
   );
 }

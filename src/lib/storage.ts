@@ -11,6 +11,7 @@ const DB_VERSION = 1;
 const STORE_NAME = "app_state";
 const STATE_KEY = "primary";
 const LS_FALLBACK_KEY = "doo_shvxm_state_v1";
+const INITIALIZED_FLAG_KEY = "doo_shvxm_initialized";
 
 /**
  * Clean persistence interface so a remote provider (Supabase/Firebase)
@@ -170,17 +171,79 @@ export function buildTodaySnapshot(data: AppData): DaySummary {
   };
 }
 
+export function migrateAppData(raw: Partial<AppData>): AppData {
+  const defaults = createDefaultAppData(getTodayDateString());
+  return {
+    ...defaults,
+    ...raw,
+    schemaVersion: 3,
+    version: 3,
+    currentDate: raw.currentDate || getTodayDateString(),
+    tasks: Array.isArray(raw.tasks) ? raw.tasks : defaults.tasks,
+    reminders: Array.isArray(raw.reminders) ? raw.reminders : defaults.reminders,
+    history: raw.history ?? {},
+    weeklyReflections: raw.weeklyReflections ?? {},
+    academics: Array.isArray(raw.academics) ? raw.academics : [],
+    trading: raw.trading
+      ? {
+          ...defaults.trading!,
+          ...raw.trading,
+          instruments:
+            Array.isArray(raw.trading.instruments) &&
+            raw.trading.instruments.length > 0
+              ? raw.trading.instruments
+              : defaults.trading!.instruments,
+        }
+      : defaults.trading,
+    energyMode: raw.energyMode ?? defaults.energyMode,
+    motto: raw.motto ?? defaults.motto,
+    xp: raw.xp ?? defaults.xp,
+    exercises: Array.isArray(raw.exercises) ? raw.exercises : [],
+    bodyweight: Array.isArray(raw.bodyweight) ? raw.bodyweight : [],
+    foodLogs: Array.isArray(raw.foodLogs) ? raw.foodLogs : [],
+    foodCache: { ...defaults.foodCache, ...(raw.foodCache ?? {}) },
+    hydration: raw.hydration ?? {},
+    wallet: raw.wallet ?? defaults.wallet,
+    healthMetrics: raw.healthMetrics ?? {},
+    calendar2027: Array.isArray(raw.calendar2027) ? raw.calendar2027 : [],
+    aiQueue: Array.isArray(raw.aiQueue) ? raw.aiQueue : [],
+    smartZones: Array.isArray(raw.smartZones) ? raw.smartZones : [],
+    locationState: raw.locationState ?? defaults.locationState,
+    weatherCache: raw.weatherCache,
+    settings: { ...defaults.settings, ...(raw.settings ?? {}) },
+  };
+}
+
 export const localRepository: DataRepository = {
   async load(): Promise<AppData> {
     const idbData = await readFromIDB();
-    const raw = idbData ?? readFromLocalStorage();
-    if (!raw || !Array.isArray(raw.tasks)) {
+    const lsData = readFromLocalStorage();
+    const raw = idbData ?? lsData;
+    const isInitialized =
+      typeof window !== "undefined" &&
+      window.localStorage.getItem(INITIALIZED_FLAG_KEY) === "true";
+
+    if (!raw) {
+      if (isInitialized) {
+        // Never silently wipe if flag is set and storage had a transient read issue
+        const lsRetry = readFromLocalStorage();
+        if (lsRetry) return rolloverIfNewDay(migrateAppData(lsRetry));
+      }
       const fresh = createDefaultAppData(getTodayDateString());
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(INITIALIZED_FLAG_KEY, "true");
+      }
       await this.save(fresh);
       return fresh;
     }
-    const rolled = rolloverIfNewDay(raw);
-    if (rolled !== raw) {
+
+    if (typeof window !== "undefined" && !isInitialized) {
+      window.localStorage.setItem(INITIALIZED_FLAG_KEY, "true");
+    }
+
+    const migrated = migrateAppData(raw);
+    const rolled = rolloverIfNewDay(migrated);
+    if (rolled !== migrated || (raw.schemaVersion ?? 0) < 3) {
       await this.save(rolled);
     }
     return rolled;
@@ -208,31 +271,11 @@ export const localRepository: DataRepository = {
     if (!parsed || !Array.isArray(parsed.tasks) || !parsed.settings) {
       throw new Error("Invalid Doo ShvXm backup file.");
     }
-    const defaults = createDefaultAppData(getTodayDateString());
-    const merged: AppData = {
-      ...defaults,
-      ...parsed,
-      settings: { ...defaults.settings, ...parsed.settings },
-      history: parsed.history ?? {},
-      weeklyReflections: parsed.weeklyReflections ?? {},
-      academics: Array.isArray(parsed.academics) ? parsed.academics : [],
-      trading: parsed.trading ?? defaults.trading,
-      energyMode: parsed.energyMode ?? defaults.energyMode,
-      motto: parsed.motto ?? defaults.motto,
-      xp: parsed.xp ?? defaults.xp,
-      exercises: Array.isArray(parsed.exercises) ? parsed.exercises : [],
-      bodyweight: Array.isArray(parsed.bodyweight) ? parsed.bodyweight : [],
-      foodLogs: Array.isArray(parsed.foodLogs) ? parsed.foodLogs : [],
-      foodCache: { ...defaults.foodCache, ...(parsed.foodCache ?? {}) },
-      hydration: parsed.hydration ?? {},
-      wallet: parsed.wallet ?? defaults.wallet,
-      healthMetrics: parsed.healthMetrics ?? {},
-      calendar2027: Array.isArray(parsed.calendar2027) ? parsed.calendar2027 : [],
-      aiQueue: Array.isArray(parsed.aiQueue) ? parsed.aiQueue : [],
-      weatherCache: parsed.weatherCache,
-      reminders: Array.isArray(parsed.reminders) ? parsed.reminders : defaults.reminders,
-    };
-    const rolled = rolloverIfNewDay(merged);
+    const migrated = migrateAppData(parsed);
+    const rolled = rolloverIfNewDay(migrated);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(INITIALIZED_FLAG_KEY, "true");
+    }
     await this.save(rolled);
     return rolled;
   },
