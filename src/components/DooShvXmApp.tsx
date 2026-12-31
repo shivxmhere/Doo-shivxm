@@ -1,0 +1,1259 @@
+"use client";
+
+import { AcademicsView } from "@/components/AcademicsView";
+import { BrandLogo } from "@/components/BrandLogo";
+import { CalendarMoodView } from "@/components/CalendarMoodView";
+import { CommandPalette } from "@/components/CommandPalette";
+import { GymFuelWalletView } from "@/components/GymFuelWalletView";
+import { HeroIdentityBar } from "@/components/HeroIdentityBar";
+import { InstagramReportModal } from "@/components/InstagramReportModal";
+import { RemindersPanel } from "@/components/RemindersPanel";
+import { SettingsBackupModal } from "@/components/SettingsBackupModal";
+import { SplashScreen } from "@/components/SplashScreen";
+import { SprintTimerCard } from "@/components/SprintTimerCard";
+import { TaskCard } from "@/components/TaskCard";
+import { TaskModal } from "@/components/TaskModal";
+import { TradingView } from "@/components/TradingView";
+import { WeeklyInsightsView } from "@/components/WeeklyInsightsView";
+import {
+  createDefaultAppData,
+  DEFAULT_TRADING_DATA,
+  getTodayDateString,
+  MOOD_OPTIONS,
+} from "@/data/defaults";
+import { playChime, sendBrowserNotification } from "@/lib/alerts";
+import { localRepository } from "@/lib/storage";
+import { computeHabitStreaks, formatWeekRange, getMondayOfDate } from "@/lib/weeklyAnalytics";
+import {
+  AppData,
+  AppSettings,
+  EnergyMode,
+  MoodLevel,
+  ReminderItem,
+  ResetSection,
+  ScheduleTask,
+  TaskStatus,
+  TimerState,
+  WeeklyReflection,
+  WeeklyUpgradeItem,
+} from "@/types/tracker";
+import {
+  AlertCircle,
+  BarChart3,
+  Bell,
+  Calendar,
+  CloudSun,
+  Command,
+  Dumbbell,
+  Flame,
+  GraduationCap,
+  Home,
+  Moon,
+  Plus,
+  Search,
+  Settings,
+  Shuffle,
+  Sun,
+  TrendingUp,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+type ActiveTab =
+  | "today"
+  | "gym"
+  | "academics"
+  | "trading"
+  | "analytics"
+  | "calendar"
+  | "reminders";
+type StatusFilter = "all" | "pending" | "done" | "skipped";
+
+export function DooShvXmApp() {
+  const [data, setData] = useState<AppData>(() => createDefaultAppData());
+  const [hydrated, setHydrated] = useState(false);
+  const [activeTab, setActiveTab] = useState<ActiveTab>("today");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+
+  const [editingTask, setEditingTask] = useState<ScheduleTask | null>(null);
+  const [showTaskModal, setShowTaskModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [showIgModal, setShowIgModal] = useState(false);
+
+  const [timer, setTimer] = useState<TimerState>({
+    durationSeconds: 45 * 60,
+    remainingSeconds: 45 * 60,
+    isRunning: false,
+    activeTaskId: null,
+    modeLabel: "45m Sprint",
+  });
+
+  // Load persisted data & register PWA service worker
+  useEffect(() => {
+    let mounted = true;
+    localRepository.load().then((loaded) => {
+      if (!mounted) return;
+      setData(loaded);
+      setTimer((prev) => ({
+        ...prev,
+        durationSeconds: loaded.settings.defaultSprintMinutes * 60,
+        remainingSeconds: loaded.settings.defaultSprintMinutes * 60,
+        modeLabel: `${loaded.settings.defaultSprintMinutes}m Sprint`,
+      }));
+      setHydrated(true);
+    });
+
+    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Sync dark mode class on <html> & Ctrl/Cmd+K shortcut + Weather fetch
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.classList.toggle("dark", data.settings.theme === "dark");
+  }, [data.settings.theme]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setShowCommandPalette((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const lastFetch = data.weatherCache?.fetchedAt ?? 0;
+    if (Date.now() - lastFetch < 30 * 60 * 1000) return;
+    const city = data.settings.apiKeys?.city || "Patna";
+    const key = data.settings.apiKeys?.weatherKey || "";
+    fetch(`/api/weather?city=${encodeURIComponent(city)}&key=${encodeURIComponent(key)}`)
+      .then((r) => r.json())
+      .then((w) => {
+        if (w?.city) {
+          setData((prev) => {
+            const next: AppData = {
+              ...prev,
+              weatherCache: {
+                city: w.city,
+                tempC: Number(w.tempC ?? 24),
+                condition: String(w.condition ?? "Clear"),
+                aqiLabel: w.aqiLabel,
+                fetchedAt: Date.now(),
+              },
+            };
+            localRepository.save(next);
+            return next;
+          });
+        }
+      })
+      .catch(() => {});
+  }, [hydrated, data.weatherCache?.fetchedAt, data.settings.apiKeys?.city, data.settings.apiKeys?.weatherKey]);
+
+  // Auto-save whenever data changes after hydration
+  const saveData = useCallback((updater: (prev: AppData) => AppData) => {
+    setData((prev) => {
+      const next = updater(prev);
+      localRepository.save(next);
+      return next;
+    });
+  }, []);
+
+  // Sprint Timer tick
+  const timerCompletedRef = useRef(false);
+  useEffect(() => {
+    if (!timer.isRunning) return;
+    timerCompletedRef.current = false;
+
+    const interval = setInterval(() => {
+      setTimer((prev) => {
+        if (!prev.isRunning) return prev;
+        if (prev.remainingSeconds <= 1) {
+          if (!timerCompletedRef.current) {
+            timerCompletedRef.current = true;
+            const completedMins = Math.round(prev.durationSeconds / 60);
+            if (data.settings.soundEnabled) playChime("sprint");
+            if (data.settings.notificationsEnabled) {
+              sendBrowserNotification(
+                "Sprint Complete! ⚡",
+                `${prev.modeLabel} finished. Take a quick breath and switch cleanly.`
+              );
+            }
+            saveData((d) => ({
+              ...d,
+              todaySprintsCompleted: d.todaySprintsCompleted + 1,
+              todayFocusMinutes: d.todayFocusMinutes + completedMins,
+            }));
+          }
+          return {
+            ...prev,
+            remainingSeconds: 0,
+            isRunning: false,
+          };
+        }
+        return { ...prev, remainingSeconds: prev.remainingSeconds - 1 };
+      });
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [timer.isRunning, data.settings.soundEnabled, data.settings.notificationsEnabled, saveData]);
+
+  // Minute-tick Reminder checker
+  useEffect(() => {
+    if (!hydrated) return;
+    const checkReminders = () => {
+      const now = new Date();
+      const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(
+        now.getMinutes()
+      ).padStart(2, "0")}`;
+      const today = getTodayDateString();
+
+      const due = data.reminders.filter(
+        (r) => r.enabled && r.time24 === hhmm && r.lastTriggeredDate !== today
+      );
+      if (due.length === 0) return;
+
+      due.forEach((r) => {
+        if (data.settings.soundEnabled) playChime("reminder");
+        if (data.settings.notificationsEnabled) {
+          sendBrowserNotification(`Doo ShvXm • ${r.title}`, r.message);
+        }
+      });
+
+      saveData((prev) => ({
+        ...prev,
+        reminders: prev.reminders.map((r) =>
+          due.some((d) => d.id === r.id) ? { ...r, lastTriggeredDate: today } : r
+        ),
+      }));
+    };
+
+    const id = setInterval(checkReminders, 30000);
+    return () => clearInterval(id);
+  }, [
+    hydrated,
+    data.reminders,
+    data.settings.soundEnabled,
+    data.settings.notificationsEnabled,
+    saveData,
+  ]);
+
+  // Task handlers
+  const handleStatusChange = (id: string, status: TaskStatus) => {
+    saveData((prev) => {
+      const prevTask = prev.tasks.find((t) => t.id === id);
+      const xpDelta =
+        status === "done" && prevTask?.status !== "done" ? 25 : 0;
+      const prevXp = prev.xp ?? {
+        totalXp: 120,
+        level: 2,
+        switchCountToday: 0,
+        distractionCountToday: 0,
+        milestones: [],
+      };
+      const nextXpTotal = prevXp.totalXp + xpDelta;
+      return {
+        ...prev,
+        tasks: prev.tasks.map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                status,
+                alternateCompleted:
+                  status === "skipped" ? t.alternateCompleted : false,
+              }
+            : t
+        ),
+        xp: {
+          ...prevXp,
+          totalXp: nextXpTotal,
+          level: Math.floor(nextXpTotal / 250) + 1,
+        },
+      };
+    });
+  };
+
+  const handleSwitchSprintNow = () => {
+    const pending = data.tasks.filter(
+      (t) => t.status === "pending" && t.id !== timer.activeTaskId
+    );
+    const nextTask = pending[0] ?? data.tasks.find((t) => t.status === "pending");
+    if (nextTask) {
+      handleStartSprintForTask(nextTask);
+    }
+    saveData((prev) => {
+      const prevXp = prev.xp ?? {
+        totalXp: 120,
+        level: 2,
+        switchCountToday: 0,
+        distractionCountToday: 0,
+        milestones: [],
+      };
+      return {
+        ...prev,
+        xp: { ...prevXp, switchCountToday: prevXp.switchCountToday + 1 },
+      };
+    });
+  };
+
+  const handleLogDistraction = () => {
+    saveData((prev) => {
+      const prevXp = prev.xp ?? {
+        totalXp: 120,
+        level: 2,
+        switchCountToday: 0,
+        distractionCountToday: 0,
+        milestones: [],
+      };
+      return {
+        ...prev,
+        xp: {
+          ...prevXp,
+          distractionCountToday: prevXp.distractionCountToday + 1,
+        },
+      };
+    });
+  };
+
+  const handleExecuteCommand = async (raw: string): Promise<string | null> => {
+    const low = raw.toLowerCase();
+    // +500ml / +250ml
+    const waterMatch = low.match(/^\+?(\d+)\s*ml$/);
+    if (waterMatch) {
+      const ml = Number(waterMatch[1]);
+      saveData((prev) => {
+        const cur = prev.hydration?.[prev.currentDate] ?? {
+          date: prev.currentDate,
+          waterMl: 0,
+          creatineTaken: false,
+        };
+        return {
+          ...prev,
+          hydration: {
+            ...(prev.hydration ?? {}),
+            [prev.currentDate]: { ...cur, waterMl: cur.waterMl + ml },
+          },
+        };
+      });
+      return `Added +${ml}ml water to today's hydration!`;
+    }
+
+    // ate <food> <cal?>
+    if (low.startsWith("ate ")) {
+      const rest = raw.slice(4).trim();
+      const calMatch = rest.match(/(\d{2,4})\s*$/);
+      const cal = calMatch ? Number(calMatch[1]) : 250;
+      const name = calMatch ? rest.replace(calMatch[0], "").trim() : rest;
+      saveData((prev) => ({
+        ...prev,
+        foodLogs: [
+          {
+            id: `food-${Date.now()}`,
+            date: prev.currentDate,
+            name: name || "Quick Meal",
+            calories: cal,
+            proteinG: Math.round(cal * 0.08),
+            carbsG: Math.round(cal * 0.1),
+            fatsG: Math.round(cal * 0.03),
+            source: "preset",
+          },
+          ...(prev.foodLogs ?? []),
+        ],
+      }));
+      return `Logged "${name}" (${cal} kcal) to Bulk Fuel!`;
+    }
+
+    // spent <amt> <title>
+    const spentMatch = raw.match(/^spent\s+(\d+)\s+(.+)$/i);
+    if (spentMatch) {
+      const amt = Number(spentMatch[1]);
+      const title = spentMatch[2].trim();
+      saveData((prev) => {
+        const w = prev.wallet ?? {
+          totalBalanceInr: 15000,
+          monthlyBudgetInr: 12000,
+          expenses: [],
+          impulseCooldown: [],
+        };
+        return {
+          ...prev,
+          wallet: {
+            ...w,
+            totalBalanceInr: w.totalBalanceInr - amt,
+            expenses: [
+              {
+                id: `exp-${Date.now()}`,
+                date: prev.currentDate,
+                amountInr: amt,
+                title,
+                tag: "UPI",
+                category: "Personal",
+              },
+              ...w.expenses,
+            ],
+          },
+        };
+      });
+      return `Logged ₹${amt} for "${title}" in Personal Wallet.`;
+    }
+
+    if (low.includes("switch sprint")) {
+      handleSwitchSprintNow();
+      return "Switched to your next pending sprint!";
+    }
+    if (low.includes("2027") || low.includes("calendar")) {
+      setActiveTab("calendar");
+      setShowCommandPalette(false);
+      return "Opened 2027 Calendar.";
+    }
+    if (low.includes("gym") || low.includes("fuel") || low.includes("wallet")) {
+      setActiveTab("gym");
+      setShowCommandPalette(false);
+      return "Opened Gym, Fuel & Wallet Hub.";
+    }
+    if (low.includes("trading")) {
+      setActiveTab("trading");
+      setShowCommandPalette(false);
+      return "Opened XAUUSD Trading Hub.";
+    }
+    if (low.includes("academics")) {
+      setActiveTab("academics");
+      setShowCommandPalette(false);
+      return "Opened IIT Patna Sem 4 Academics.";
+    }
+    return null;
+  };
+
+  const handleUpdateAlternate = (id: string, alternateAction: string) => {
+    saveData((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) =>
+        t.id === id ? { ...t, alternateAction } : t
+      ),
+    }));
+  };
+
+  const handleToggleAlternateDone = (id: string) => {
+    saveData((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) =>
+        t.id === id ? { ...t, alternateCompleted: !t.alternateCompleted } : t
+      ),
+    }));
+  };
+
+  const handleSaveTask = (
+    payload: Omit<ScheduleTask, "id" | "status"> & { id?: string }
+  ) => {
+    saveData((prev) => {
+      if (payload.id) {
+        return {
+          ...prev,
+          tasks: prev.tasks
+            .map((t) => (t.id === payload.id ? { ...t, ...payload } : t))
+            .sort((a, b) => a.sortMinutes - b.sortMinutes),
+        };
+      }
+      const newTask: ScheduleTask = {
+        ...payload,
+        id: `task-${Date.now()}`,
+        status: "pending",
+      };
+      return {
+        ...prev,
+        tasks: [...prev.tasks, newTask].sort(
+          (a, b) => a.sortMinutes - b.sortMinutes
+        ),
+      };
+    });
+    setShowTaskModal(false);
+    setEditingTask(null);
+  };
+
+  const handleDeleteTask = (id: string) => {
+    saveData((prev) => ({
+      ...prev,
+      tasks: prev.tasks.filter((t) => t.id !== id),
+    }));
+  };
+
+  const handleStartSprintForTask = (task: ScheduleTask) => {
+    const mins = Math.min(Math.max(task.durationMinutes, 15), 90);
+    setTimer({
+      durationSeconds: mins * 60,
+      remainingSeconds: mins * 60,
+      isRunning: true,
+      activeTaskId: task.id,
+      modeLabel: `${mins}m Sprint`,
+    });
+  };
+
+  // Mood check-in
+  const handleSelectMood = (mood: MoodLevel) => {
+    saveData((prev) => ({ ...prev, todayMood: mood }));
+  };
+
+  // Settings & Backup handlers
+  const handleUpdateSettings = (patch: Partial<AppSettings>) => {
+    saveData((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, ...patch },
+    }));
+  };
+
+  const handleExport = () => {
+    const json = localRepository.exportJson(data);
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `doo-shvxm-backup-${data.currentDate}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImport = async (file: File) => {
+    const text = await file.text();
+    const restored = await localRepository.importJson(text);
+    setData(restored);
+  };
+
+  const handleResetSection = async (section: ResetSection) => {
+    const next = await localRepository.resetSection(data, section);
+    setData(next);
+  };
+
+  // Derived Today Metrics
+  const filteredTasks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return data.tasks.filter((t) => {
+      if (statusFilter !== "all" && t.status !== statusFilter) return false;
+      if (
+        q &&
+        !t.title.toLowerCase().includes(q) &&
+        !t.category.toLowerCase().includes(q) &&
+        !t.time.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [data.tasks, searchQuery, statusFilter]);
+
+  const doneCount = data.tasks.filter((t) => t.status === "done").length;
+  const skippedCount = data.tasks.filter((t) => t.status === "skipped").length;
+  const totalCount = data.tasks.length;
+  const completionPct =
+    totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
+
+  const gymDone = data.tasks.some(
+    (t) => t.category === "Gym" && t.status === "done"
+  );
+  const tradingDone = data.tasks.some(
+    (t) => t.category === "Trading" && t.status === "done"
+  );
+  const enabledRemindersCount = data.reminders.filter((r) => r.enabled).length;
+
+  const navItems: { id: ActiveTab; label: string; icon: typeof Home }[] = [
+    { id: "today", label: "Today", icon: Home },
+    { id: "gym", label: "Gym & Fuel", icon: Dumbbell },
+    { id: "academics", label: "Academics", icon: GraduationCap },
+    { id: "trading", label: "Trading", icon: TrendingUp },
+    { id: "analytics", label: "Insights", icon: BarChart3 },
+    { id: "calendar", label: "2027 Cal", icon: Calendar },
+    { id: "reminders", label: "Reminders", icon: Bell },
+  ];
+
+  const streaks = useMemo(
+    () => computeHabitStreaks(data.currentDate, data.history, data.tasks),
+    [data.currentDate, data.history, data.tasks]
+  );
+  const codingDoneToday = data.tasks.filter(
+    (t) => t.category === "Coding" && t.status === "done"
+  ).length;
+  const zeroRuleBreakTrades = (data.trading?.journal ?? []).filter(
+    (j) => j.followedPlan
+  ).length;
+  const todayWaterMl = data.hydration?.[data.currentDate]?.waterMl ?? 0;
+
+  return (
+    <>
+      <SplashScreen ready={hydrated} />
+
+      <div className="min-h-screen flex flex-col lg:flex-row max-w-[1440px] mx-auto px-3 sm:px-6 py-4 sm:py-6 gap-6 pb-28 lg:pb-6">
+        {/* Desktop Sidebar */}
+        <aside className="hidden lg:flex flex-col justify-between w-64 shrink-0 glass-card rounded-3xl p-5 h-[calc(100vh-3rem)] sticky top-6">
+          <div className="space-y-7">
+            <BrandLogo size="md" showMotto />
+
+            <nav className="space-y-1.5">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => setActiveTab(item.id)}
+                    className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl text-sm font-bold transition cursor-pointer ${
+                      active
+                        ? "bg-[#5B62F6] text-white glow-indigo"
+                        : "text-[#5C637A] dark:text-[#9AA3BF] hover:bg-white/60 dark:hover:bg-white/10"
+                    }`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <Icon className="w-4 h-4" />
+                      {item.label}
+                    </span>
+                    {item.id === "reminders" && enabledRemindersCount > 0 && (
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-full ${
+                          active
+                            ? "bg-white/25 text-white"
+                            : "bg-[#5B62F6]/15 text-[#5B62F6]"
+                        }`}
+                      >
+                        {enabledRemindersCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Quick Progress Card in Sidebar */}
+            <div className="rounded-2xl p-4 bg-white/55 dark:bg-white/5 border border-white/80 dark:border-white/10 space-y-2">
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span className="text-[#5C637A] dark:text-[#9AA3BF]">
+                  Daily Momentum
+                </span>
+                <span className="text-[#5B62F6] dark:text-[#989DFF]">
+                  {completionPct}%
+                </span>
+              </div>
+              <div className="h-2 rounded-full bg-black/5 dark:bg-white/10 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#5B62F6] to-[#00C4F0] transition-all duration-300"
+                  style={{ width: `${completionPct}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-[#5C637A] dark:text-[#9AA3BF]">
+                {doneCount} done • {skippedCount} skipped • {totalCount - doneCount - skippedCount} left
+              </p>
+            </div>
+          </div>
+
+          {/* Bottom Sidebar Controls */}
+          <div className="flex items-center gap-2 pt-4 border-t border-black/5 dark:border-white/10">
+            <button
+              onClick={() =>
+                handleUpdateSettings({
+                  theme: data.settings.theme === "light" ? "dark" : "light",
+                })
+              }
+              className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-2xl bg-white/70 dark:bg-white/10 text-xs font-bold cursor-pointer"
+              title="Toggle theme"
+            >
+              {data.settings.theme === "light" ? (
+                <>
+                  <Moon className="w-3.5 h-3.5" /> Dark
+                </>
+              ) : (
+                <>
+                  <Sun className="w-3.5 h-3.5" /> Light
+                </>
+              )}
+            </button>
+            <button
+              onClick={() => setShowSettingsModal(true)}
+              className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-2xl bg-[#5B62F6]/12 text-[#5B62F6] dark:text-[#989DFF] text-xs font-bold cursor-pointer"
+            >
+              <Settings className="w-3.5 h-3.5" /> Backup
+            </button>
+          </div>
+        </aside>
+
+        {/* Main Content Area */}
+        <main className="flex-1 min-w-0 space-y-5">
+          {/* Top Header */}
+          <header className="flex flex-wrap items-center justify-between gap-3">
+            <div className="lg:hidden">
+              <BrandLogo size="sm" />
+            </div>
+
+            <div className="hidden lg:block">
+              <p className="text-xs font-bold text-[#5C637A] dark:text-[#9AA3BF]">
+                {data.currentDate
+                  ? new Date(`${data.currentDate}T12:00:00`).toLocaleDateString(
+                      "en-US",
+                      {
+                        weekday: "long",
+                        month: "long",
+                        day: "numeric",
+                      }
+                    )
+                  : "Today"}
+              </p>
+              <h1 className="text-2xl font-extrabold tracking-tight">
+                Hey {data.settings.userName},{" "}
+                <span className="text-[#5B62F6] dark:text-[#8E94FF]">
+                  how&apos;s your energy today?
+                </span>
+              </h1>
+            </div>
+
+            <div className="flex items-center gap-2 ml-auto">
+              <div className="relative hidden sm:block">
+                <Search className="w-4 h-4 text-[#5C637A] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search sprints..."
+                  className="pl-9 pr-4 py-2 rounded-full text-xs font-medium bg-white/70 dark:bg-white/10 border border-white/80 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-[#5B62F6]/40 w-40 md:w-48"
+                />
+              </div>
+
+              <button
+                onClick={() => setShowCommandPalette(true)}
+                title="Command Palette (Ctrl/Cmd + K)"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-full glass-card text-xs font-bold cursor-pointer"
+              >
+                <Command className="w-3.5 h-3.5 text-[#5B62F6]" />
+                <span className="hidden md:inline">Ctrl+K</span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab("reminders")}
+                aria-label="Open Reminders"
+                className="relative w-10 h-10 rounded-full glass-card flex items-center justify-center cursor-pointer"
+              >
+                <Bell className="w-4 h-4" />
+                {enabledRemindersCount > 0 && (
+                  <span className="absolute top-2 right-2.5 w-2 h-2 rounded-full bg-[#FF7A45]" />
+                )}
+              </button>
+
+              <button
+                onClick={() =>
+                  handleUpdateSettings({
+                    theme: data.settings.theme === "light" ? "dark" : "light",
+                  })
+                }
+                aria-label="Toggle theme"
+                className="lg:hidden w-10 h-10 rounded-full glass-card flex items-center justify-center cursor-pointer"
+              >
+                {data.settings.theme === "light" ? (
+                  <Moon className="w-4 h-4" />
+                ) : (
+                  <Sun className="w-4 h-4" />
+                )}
+              </button>
+
+              <button
+                onClick={() => setShowSettingsModal(true)}
+                aria-label="Settings and Backup"
+                className="w-10 h-10 rounded-full glass-card flex items-center justify-center cursor-pointer"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+            </div>
+          </header>
+
+          {/* Mobile Greeting */}
+          <div className="lg:hidden">
+            <h1 className="text-xl font-extrabold tracking-tight">
+              Hey {data.settings.userName},{" "}
+              <span className="text-[#5B62F6] dark:text-[#8E94FF]">
+                how&apos;s your energy today?
+              </span>
+            </h1>
+          </div>
+
+          {activeTab === "today" && (
+            <div className="space-y-5">
+              {/* Hero Social, Motto, XP & 5 Streak Rings */}
+              <HeroIdentityBar
+                data={data}
+                gymStreak={streaks.gymStreak}
+                creatineStreak={streaks.creatineStreak}
+                waterMl={todayWaterMl}
+                codingDone={codingDoneToday}
+                zeroRuleBreakDays={zeroRuleBreakTrades}
+                onUpdateMotto={(motto) =>
+                  saveData((prev) => ({ ...prev, motto }))
+                }
+                onOpenIgExport={() => setShowIgModal(true)}
+              />
+
+              {/* Fast-Switch Control Strip: Energy Mode + Switch Now + Distraction +1 + Weather */}
+              <div className="glass-card rounded-3xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-extrabold text-[#5C637A] dark:text-[#9AA3BF]">
+                    Energy:
+                  </span>
+                  {(["Low", "Medium", "High"] as EnergyMode[]).map((lvl) => (
+                    <button
+                      key={lvl}
+                      onClick={() =>
+                        saveData((prev) => ({ ...prev, energyMode: lvl }))
+                      }
+                      className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
+                        (data.energyMode ?? "High") === lvl
+                          ? "bg-[#5B62F6] text-white glow-indigo"
+                          : "bg-white/65 dark:bg-white/10 text-[#5C637A]"
+                      }`}
+                    >
+                      {lvl}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {data.weatherCache && (
+                    <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/65 dark:bg-white/10 text-xs font-bold">
+                      <CloudSun className="w-3.5 h-3.5 text-[#00C4F0]" />
+                      {data.weatherCache.city} {data.weatherCache.tempC}°C
+                    </span>
+                  )}
+                  <button
+                    onClick={handleSwitchSprintNow}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#5B62F6]/15 text-[#5B62F6] dark:text-[#989DFF] text-xs font-bold cursor-pointer"
+                  >
+                    <Shuffle className="w-3.5 h-3.5" />
+                    Switch Now ({data.xp?.switchCountToday ?? 0})
+                  </button>
+                  <button
+                    onClick={handleLogDistraction}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FF7A45]/15 text-[#E55B24] dark:text-[#FF956B] text-xs font-bold cursor-pointer"
+                  >
+                    <AlertCircle className="w-3.5 h-3.5" />
+                    Distraction +1 ({data.xp?.distractionCountToday ?? 0})
+                  </button>
+                </div>
+              </div>
+
+              {/* Emoji Energy / Mood Check-In Row (mirrors UI reference) */}
+              <div className="glass-card rounded-3xl p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="grid grid-cols-6 gap-2 sm:gap-4 w-full sm:w-auto flex-1">
+                    {MOOD_OPTIONS.map((m) => {
+                      const selected = data.todayMood === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          onClick={() => handleSelectMood(m.id)}
+                          className={`flex flex-col items-center gap-1 py-2 px-1 rounded-2xl transition cursor-pointer ${
+                            selected
+                              ? "bg-[#5B62F6]/15 ring-2 ring-[#5B62F6] scale-105"
+                              : "hover:bg-white/60 dark:hover:bg-white/10"
+                          }`}
+                        >
+                          <span className="text-2xl sm:text-3xl leading-none">
+                            {m.emoji}
+                          </span>
+                          <span className="text-[10px] font-bold text-[#5C637A] dark:text-[#9AA3BF] truncate max-w-full">
+                            {m.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Top Bento Row: Sprint Timer + Mini Metric Cards */}
+              <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+                <div className="xl:col-span-2">
+                  <SprintTimerCard
+                    timer={timer}
+                    tasks={data.tasks}
+                    onToggleRun={() =>
+                      setTimer((prev) => ({
+                        ...prev,
+                        isRunning: !prev.isRunning,
+                      }))
+                    }
+                    onReset={() =>
+                      setTimer((prev) => ({
+                        ...prev,
+                        remainingSeconds: prev.durationSeconds,
+                        isRunning: false,
+                      }))
+                    }
+                    onSelectPreset={(minutes, label) =>
+                      setTimer((prev) => ({
+                        ...prev,
+                        durationSeconds: minutes * 60,
+                        remainingSeconds: minutes * 60,
+                        isRunning: false,
+                        modeLabel: label,
+                      }))
+                    }
+                    onSelectTask={(taskId) =>
+                      setTimer((prev) => ({ ...prev, activeTaskId: taskId }))
+                    }
+                    sprintsToday={data.todaySprintsCompleted}
+                    focusMinutesToday={data.todayFocusMinutes}
+                  />
+                </div>
+
+                {/* Right Mini Cards (inspired by Sleep Level & Stress Score cards in reference) */}
+                <div className="grid grid-cols-2 xl:grid-cols-1 gap-4">
+                  <div className="glass-card rounded-3xl p-4 sm:p-5 flex items-center justify-between">
+                    <div>
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#5C637A] dark:text-[#9AA3BF]">
+                        <Flame className="w-3.5 h-3.5 text-[#FF7A45]" />
+                        Momentum
+                      </div>
+                      <p className="text-2xl font-extrabold mt-1">
+                        {doneCount}
+                        <span className="text-sm font-bold text-[#5C637A] dark:text-[#9AA3BF]">
+                          /{totalCount}
+                        </span>
+                      </p>
+                      <p className="text-[11px] font-semibold text-[#5B62F6] dark:text-[#989DFF]">
+                        {completionPct}% complete
+                      </p>
+                    </div>
+                    {/* Mini vertical bar indicator matching reference UI */}
+                    <div className="flex items-end gap-1 h-12">
+                      {[35, 65, 90, 50, 75, 45].map((h, i) => (
+                        <div
+                          key={i}
+                          className={`w-2 rounded-full ${
+                            i === 2
+                              ? "bg-[#FF7A45]"
+                              : "bg-[#5B62F6]/25 dark:bg-white/15"
+                          }`}
+                          style={{ height: `${h}%` }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="glass-card rounded-3xl p-4 sm:p-5 flex flex-col justify-between gap-2">
+                    <span className="text-xs font-bold text-[#5C637A] dark:text-[#9AA3BF]">
+                      Daily Pillars
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                          gymDone
+                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                            : "bg-black/5 dark:bg-white/10 text-[#5C637A]"
+                        }`}
+                      >
+                        <Dumbbell className="w-3 h-3" /> Gym
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                          tradingDone
+                            ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                            : "bg-black/5 dark:bg-white/10 text-[#5C637A]"
+                        }`}
+                      >
+                        <TrendingUp className="w-3 h-3" /> XAUUSD
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Schedule Controls */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                  {(["all", "pending", "done", "skipped"] as StatusFilter[]).map(
+                    (f) => (
+                      <button
+                        key={f}
+                        onClick={() => setStatusFilter(f)}
+                        className={`px-3.5 py-1.5 rounded-full text-xs font-bold capitalize transition cursor-pointer ${
+                          statusFilter === f
+                            ? "bg-[#5B62F6] text-white glow-indigo"
+                            : "bg-white/65 dark:bg-white/10 text-[#5C637A] dark:text-[#9AA3BF]"
+                        }`}
+                      >
+                        {f}
+                      </button>
+                    )
+                  )}
+                </div>
+
+                <button
+                  onClick={() => {
+                    setEditingTask(null);
+                    setShowTaskModal(true);
+                  }}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#5B62F6] text-white text-xs font-bold glow-indigo cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" /> Add Sprint / Block
+                </button>
+              </div>
+
+              {/* Task Cards List */}
+              <div className="space-y-3">
+                {filteredTasks.length === 0 ? (
+                  <div className="glass-card rounded-3xl p-8 text-center">
+                    <p className="text-sm font-bold text-[#5C637A] dark:text-[#9AA3BF]">
+                      No blocks match this filter.
+                    </p>
+                  </div>
+                ) : (
+                  filteredTasks.map((task) => (
+                    <TaskCard
+                      key={task.id}
+                      task={task}
+                      isActiveTimerTask={timer.activeTaskId === task.id}
+                      onStatusChange={handleStatusChange}
+                      onUpdateAlternate={handleUpdateAlternate}
+                      onToggleAlternateDone={handleToggleAlternateDone}
+                      onEdit={(t) => {
+                        setEditingTask(t);
+                        setShowTaskModal(true);
+                      }}
+                      onDelete={handleDeleteTask}
+                      onStartSprint={handleStartSprintForTask}
+                    />
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTab === "reminders" && (
+            <RemindersPanel
+              reminders={data.reminders}
+              notificationsEnabled={data.settings.notificationsEnabled}
+              onEnableNotifications={(enabled) =>
+                handleUpdateSettings({ notificationsEnabled: enabled })
+              }
+              onToggleReminder={(id) =>
+                saveData((prev) => ({
+                  ...prev,
+                  reminders: prev.reminders.map((r) =>
+                    r.id === id ? { ...r, enabled: !r.enabled } : r
+                  ),
+                }))
+              }
+              onAddReminder={(item: Omit<ReminderItem, "id">) =>
+                saveData((prev) => ({
+                  ...prev,
+                  reminders: [
+                    ...prev.reminders,
+                    { ...item, id: `rem-${Date.now()}` },
+                  ],
+                }))
+              }
+              onDeleteReminder={(id) =>
+                saveData((prev) => ({
+                  ...prev,
+                  reminders: prev.reminders.filter((r) => r.id !== id),
+                }))
+              }
+            />
+          )}
+
+          {activeTab === "calendar" && (
+            <CalendarMoodView
+              history={data.history}
+              todayDate={data.currentDate}
+              healthMetrics={data.healthMetrics ?? {}}
+              calendar2027={data.calendar2027 ?? []}
+              onSaveHealthMetric={(metric) =>
+                saveData((prev) => ({
+                  ...prev,
+                  healthMetrics: {
+                    ...(prev.healthMetrics ?? {}),
+                    [metric.date]: metric,
+                  },
+                }))
+              }
+              onUpdateCalendar2027={(events) =>
+                saveData((prev) => ({ ...prev, calendar2027: events }))
+              }
+            />
+          )}
+
+          {activeTab === "gym" && (
+            <GymFuelWalletView data={data} onUpdateData={saveData} />
+          )}
+
+          {activeTab === "academics" && (
+            <AcademicsView
+              subjects={data.academics ?? []}
+              todayDate={data.currentDate}
+              onChange={(subjects) =>
+                saveData((prev) => ({ ...prev, academics: subjects }))
+              }
+            />
+          )}
+
+          {activeTab === "trading" && (
+            <TradingView
+              trading={data.trading ?? DEFAULT_TRADING_DATA}
+              todayDate={data.currentDate}
+              onChange={(trading) =>
+                saveData((prev) => ({ ...prev, trading }))
+              }
+            />
+          )}
+
+          {activeTab === "analytics" && (
+            <WeeklyInsightsView
+              history={data.history}
+              tasks={data.tasks}
+              todayDate={data.currentDate}
+              weeklyReflections={data.weeklyReflections ?? {}}
+              onUpdateAlternate={handleUpdateAlternate}
+              onRescheduleTask={(taskId, newTime) => {
+                const match = newTime.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+                let sortMinutes = 720;
+                if (match) {
+                  let h = parseInt(match[1], 10);
+                  const m = parseInt(match[2], 10);
+                  const mer = match[3]?.toUpperCase();
+                  if (mer === "PM" && h < 12) h += 12;
+                  if (mer === "AM" && h === 12) h = 0;
+                  sortMinutes = h * 60 + m;
+                }
+                saveData((prev) => ({
+                  ...prev,
+                  tasks: prev.tasks
+                    .map((t) =>
+                      t.id === taskId ? { ...t, time: newTime, sortMinutes } : t
+                    )
+                    .sort((a, b) => a.sortMinutes - b.sortMinutes),
+                }));
+              }}
+              onReplaceTask={(taskId, newTitle) =>
+                saveData((prev) => ({
+                  ...prev,
+                  tasks: prev.tasks.map((t) =>
+                    t.id === taskId
+                      ? { ...t, title: newTitle, status: "pending" }
+                      : t
+                  ),
+                }))
+              }
+              onDeleteTask={handleDeleteTask}
+              onPromoteToDashboard={(item: WeeklyUpgradeItem) => {
+                const match = item.time.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+                let sortMinutes = 1100;
+                if (match) {
+                  let h = parseInt(match[1], 10);
+                  const m = parseInt(match[2], 10);
+                  const mer = match[3]?.toUpperCase();
+                  if (mer === "PM" && h < 12) h += 12;
+                  if (mer === "AM" && h === 12) h = 0;
+                  sortMinutes = h * 60 + m;
+                }
+                const newTask: ScheduleTask = {
+                  id: `task-${Date.now()}`,
+                  time: item.time,
+                  sortMinutes,
+                  title: item.text,
+                  category: item.category,
+                  durationMinutes: 45,
+                  status: "pending",
+                  alternateAction: "Do a 15-min condensed version at 6:30 PM.",
+                };
+                saveData((prev) => ({
+                  ...prev,
+                  tasks: [...prev.tasks, newTask].sort(
+                    (a, b) => a.sortMinutes - b.sortMinutes
+                  ),
+                }));
+              }}
+              onUpdateReflection={(
+                weekStart: string,
+                reflection: WeeklyReflection
+              ) =>
+                saveData((prev) => ({
+                  ...prev,
+                  weeklyReflections: {
+                    ...(prev.weeklyReflections ?? {}),
+                    [weekStart]: reflection,
+                  },
+                }))
+              }
+            />
+          )}
+        </main>
+
+        {/* Floating Bottom Pill Navigation (Mobile / Tablet — mirrors UI reference) */}
+        <nav className="lg:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-40 glass-pill rounded-full px-2 sm:px-3 py-1.5 sm:py-2 flex items-center gap-1 sm:gap-2">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setActiveTab(item.id)}
+                aria-label={item.label}
+                className={`w-10 h-10 sm:w-12 sm:h-11 rounded-full flex items-center justify-center transition cursor-pointer ${
+                  active
+                    ? "bg-[#5B62F6] text-white glow-indigo scale-105"
+                    : "text-[#5C637A] dark:text-[#9AA3BF]"
+                }`}
+              >
+                <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      {showTaskModal && (
+        <TaskModal
+          initialTask={editingTask}
+          onClose={() => {
+            setShowTaskModal(false);
+            setEditingTask(null);
+          }}
+          onSave={handleSaveTask}
+        />
+      )}
+
+      {showSettingsModal && (
+        <SettingsBackupModal
+          settings={data.settings}
+          onClose={() => setShowSettingsModal(false)}
+          onUpdateSettings={handleUpdateSettings}
+          onExport={handleExport}
+          onImport={handleImport}
+          onResetSection={handleResetSection}
+        />
+      )}
+
+      <CommandPalette
+        open={showCommandPalette}
+        data={data}
+        onClose={() => setShowCommandPalette(false)}
+        onExecuteCommand={handleExecuteCommand}
+      />
+
+      {showIgModal && (
+        <InstagramReportModal
+          data={data}
+          weekRange={formatWeekRange(getMondayOfDate(data.currentDate))}
+          completionPct={completionPct}
+          gymStreak={streaks.gymStreak}
+          topWin={
+            data.weeklyReflections?.[getMondayOfDate(data.currentDate)]
+              ?.biggestWin ?? ""
+          }
+          onClose={() => setShowIgModal(false)}
+        />
+      )}
+    </>
+  );
+}
